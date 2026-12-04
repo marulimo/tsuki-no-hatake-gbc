@@ -60,7 +60,7 @@ def compare_reference(source, timer_ticks, periods):
     lag += 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2)
     aligned = np.interp(np.arange(len(reference)) + lag, np.arange(len(actual)), actual)
     correlation = np.corrcoef(reference, aligned)[0, 1]
-    print(f"Song correlation (300–3000 Hz): {correlation:.4f}; alignment {lag / ANALYSIS_RATE * 1000:.3f} ms")
+    print(f"Song correlation (300-3000 Hz): {correlation:.4f}; alignment {lag / ANALYSIS_RATE * 1000:.3f} ms")
     nominal = Fraction(CLOCK, 32 * timer_ticks)
     clocks = [nominal, *(Fraction(CLOCK, 32 * int(period)) for period in np.unique(periods))]
     peaks = switching_peaks(source, clocks)
@@ -196,7 +196,7 @@ def run_scenes(game, muted, song, block_periods):
         silent = np.max(np.abs(window.reshape(-1, 2)), axis=1) < 2
         silent_edges = np.flatnonzero(np.diff(np.r_[False, silent, False]))
         assert all(silent_edges[1::2] - silent_edges[::2] < rate * .020), at
-    print("PASS ending → recap → ship → credits: 0 gaps ≥20 ms, 0 missed/replayed CH3 blocks; CH2 page effect")
+    print("PASS ending -> recap -> ship -> credits: 0 gaps >=20 ms, 0 missed/replayed CH3 blocks; CH2 page effect")
     return photos
 
 
