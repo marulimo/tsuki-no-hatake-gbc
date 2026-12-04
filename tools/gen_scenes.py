@@ -207,6 +207,35 @@ def example(kind):
     return im
 
 
+def score_example():
+    im = Image.new("RGB", SIZE, DARK)
+    draw = ImageDraw.Draw(im)
+    font, unicode = read_bdf(Path(os.environ["MISAKI_BDF"]))
+
+    def label(text, x, y, scale=1):
+        for char in text:
+            source = chr(ord(char) + 0xfee0) if char.isascii() and char.isdigit() else char
+            for dy, row in enumerate(font[bdf_code(source, unicode)]):
+                for dx in range(8):
+                    if row & (128 >> dx):
+                        left, top = x + dx * scale, y + dy * scale
+                        draw.rectangle((left, top, left + scale - 1, top + scale - 1), fill="#fff3bf")
+            x += 8 * scale
+
+    for crop, x, dots, name in (("turnip1", 44, 3, "カブ"), ("lettuce0", 108, 2, "レタス")):
+        draw.rounded_rectangle((x - 18, 4, x + 18, 36), radius=3, fill="#4d382d", outline="#c2ac75")
+        paste(im, crop + "-ripe", x, 24, .75)
+        for i in range(dots):
+            left = x - dots * 4 + i * 8 + 1
+            draw.ellipse((left, 26, left + 5, 31), fill="#7ae8ff")
+        label(name, x - len(name) * 4, 40)
+    label("+", 72, 20, 2)
+    label("3+2=5", 26, 53)
+    label("2かぶ", 102, 53)
+    label("5×2×10=100", 40, 72)
+    return im
+
+
 def pictures():
     days = [(0, 2, 1, "young"), (6, 0, 2, "ripe"), (0, 0, 3, "ripe"),
             (3, 3, 3, "ripe"), (7, 0, 4, "ripe"), (0, 2, 4, "ripe")]
@@ -229,6 +258,7 @@ def pictures():
         "ship_low": ending(ship=2), "farewell": ending(farewell=True),
         **{f"flight{i + 1}": flight(i) for i in range(3)}, "cat": cat,
         **{f"help_{kind}": example(kind) for kind in ("water", "spread", "chain", "shop")},
+        "help_score": score_example(),
     }
 
 

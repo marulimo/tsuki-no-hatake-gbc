@@ -9,6 +9,7 @@ from emulator import emulator, read, symbols, tap, tick_until
 CROPS = 36 * 4
 SCORE, DAY_TAPS, SIDE, TANK, BEST = CROPS, CROPS + 12, CROPS + 20, CROPS + 22, CROPS + 23
 SEED, OPS, DAY, PHASE, HARD, HELP = 171, 203, 211, 212, 213, 216
+TOTAL, BANK, FANS = 175, 179, 217
 UPGRADES, OFFERS = 219, 255
 RUN_SIZE = 256
 TITLE, SCENE, FIELD, SHOP, PAUSE, INVENTORY, RECORDS, RECAP, LOSS = range(9)
@@ -78,6 +79,8 @@ class Game:
         self.ready()
 
     def field_key(self, at, *, rest=7):
+        if self.value("guide_page") == 1:
+            self.press("a")
         for key in route(self.value("field_cursor"), at, self.get(SIDE)):
             self.press(key, rest=3)
         self.press("a", rest=rest)
@@ -234,12 +237,13 @@ class Game:
             print(f"PASS button replay: {len(operations)} Web operations, {pours} pours, {buys} purchases")
 
 
-def lose(game, capture=None):
+def lose(game, capture=None, *, action="retry"):
     game.first_field()
     initial = game.get(TANK)
     for at in (5, 5, 10):
         game.field_key(at)
         game.finish_animation()
+    assert (game.get(TOTAL, 4), game.get(BANK, 8)) == (380, 5)
     while game.get(PHASE) == DAY_PHASE:
         crops = read(game.boy, game.run, 16 * 4)
         target = next(i for i in range(16) if crops[i * 4 + 1] - crops[i * 4 + 2] > 1)
@@ -251,10 +255,17 @@ def lose(game, capture=None):
     game.advance_scene(OVER)
     game.wait(LOSS)
     game.capture("retry-menu", capture)
+    if action != "retry":
+        if action == "title":
+            game.press("down")
+            game.capture("loss-title", capture)
+        game.press("a" if action == "title" else "b", rest=25)
+        game.wait(TITLE)
+        game.press("down")
     game.press("a", rest=25)
     game.wait(FIELD)
     retry = read(game.boy, game.run, RUN_SIZE)
-    assert game.get(TANK) == initial + 3 and game.get(HELP) == 3
+    assert (game.get(TANK), game.get(HELP), game.get(TOTAL, 4), game.get(BANK, 8)) == (18, 3, 0, 0)
     game.capture("retry-field", capture)
     return retry, initial
 
@@ -307,7 +318,8 @@ def main():
         game = Game(boy)
         game.press("down")
         game.press("a", rest=25)
-        game.expect(SCENE, OVER)
+        game.wait(FIELD)
+        assert game.get(HELP) == 0 and game.get(TANK) == initial
         print("PASS checksum fallback: corrupted newest slot, continued from older valid slot")
     garbage = bytes((i * 77 + 59) & 255 for i in range(8192))
     with emulator(ROM, ram_in=BytesIO(garbage)) as boy:

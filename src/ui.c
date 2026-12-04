@@ -50,6 +50,7 @@ void ui_records(const Save *save) BANKED {
     text_right(16, 7, 3, UI_ACTIVE, save->hundred_day);
     text_row(1, 8, 8, UI_DIM, msg_score);
     text_right(10, 8, 9, UI_ACTIVE, save->hundred_score);
+    if (save->hundred_won) text_row(1, 9, 18, UI_ACTIVE, msg_hundred_clear);
     text_row(1, 10, 18, UI_TEXT, msg_max_chain);
     text_right(16, 11, 3, UI_ACTIVE, save->chain_best);
     text_row(1, 12, 18, UI_TEXT, msg_wins);
@@ -78,6 +79,8 @@ void ui_inventory(const Run *run, uint8_t page) BANKED {
     uint8_t id, owned, index = 0, first = page * 7u, y = 3;
     video_panel();
     text_row(1, 0, 18, UI_ACTIVE, msg_inventory);
+    text_row(16, 0, 3, UI_TEXT, msg_bank);
+    text_right(0, 1, 20, UI_TEXT, run->bank);
     for (id = 0; id < ITEM_COUNT; ++id) {
         owned = id == ITEM_RAIN ? run->rain : run->up[id];
         if (!owned || index++ < first) continue;

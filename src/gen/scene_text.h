@@ -124,9 +124,12 @@ static const uint8_t msg_how0_2[] = { 87, 87, 74, 38, 1, 120, 133, 70, 1, 86, 14
 static const uint8_t msg_how0_3[] = { 121, 104, 133, 38, 0 };
 static const uint8_t msg_how1_1[] = { 121, 104, 133, 98, 1, 64, 66, 39, 1, 81, 89, 39, 1, 108, 90, 132, 39, 0 };
 static const uint8_t msg_how1_2[] = { 121, 72, 114, 1, 73, 64, 71, 140, 1, 3, 94, 84, 94, 1, 105, 73, 38, 0 };
-static const uint8_t msg_how2_1[] = { 60, 98, 3, 94, 104, 1, 69, 112, 140, 1, 100, 131, 115, 96, 0 };
-static const uint8_t msg_how2_2[] = { 87, 87, 74, 38, 1, 62, 91, 99, 101, 1, 121, 104, 133, 1, 69, 84, 70, 0 };
-static const uint8_t msg_how2_3[] = { 111, 66, 133, 38, 0 };
+static const uint8_t msg_how2_1[] = { 60, 98, 1, 3, 94, 97, 1, 121, 104, 133, 1, 69, 112, 140, 0 };
+static const uint8_t msg_how2_2[] = { 98, 100, 132, 99, 64, 81, 101, 1, 87, 90, 96, 96, 69, 131, 0 };
+static const uint8_t msg_how2_3[] = { 87, 87, 74, 38, 0 };
+static const uint8_t msg_how_score_1[] = { 96, 141, 104, 1, 81, 71, 104, 1, 120, 133, 105, 39, 0 };
+static const uint8_t msg_how_score_2[] = { 62, 91, 99, 101, 1, 121, 104, 93, 89, 1, 69, 112, 101, 0 };
+static const uint8_t msg_how_score_3[] = { 62, 133, 1, 73, 64, 71, 104, 1, 78, 64, 75, 62, 38, 0 };
 static const uint8_t msg_how3_1[] = { 124, 73, 108, 129, 64, 101, 1, 98, 99, 62, 89, 131, 1, 121, 85, 114, 38, 0 };
 static const uint8_t msg_how3_2[] = { 201, 224, 198, 104, 1, 73, 64, 71, 97, 1, 99, 64, 74, 140, 1, 69, 64, 38, 0 };
 static const ScenePage pages_opening[] = {
@@ -228,6 +231,7 @@ static const ScenePage pages_howto[] = {
     { 0, { msg_how0_1, msg_how0_2, msg_how0_3 }, { ART_HELP_WATER, ART_NONE, ART_NONE } },
     { 0, { msg_how1_1, msg_how1_2, 0 }, { ART_HELP_SPREAD, ART_NONE, ART_NONE } },
     { 0, { msg_how2_1, msg_how2_2, msg_how2_3 }, { ART_HELP_CHAIN, ART_NONE, ART_NONE } },
+    { 0, { msg_how_score_1, msg_how_score_2, msg_how_score_3 }, { ART_HELP_SCORE, ART_NONE, ART_NONE } },
     { 0, { msg_how3_1, msg_how3_2, 0 }, { ART_HELP_SHOP, ART_NONE, ART_NONE } },
 };
 #endif

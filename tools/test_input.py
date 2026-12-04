@@ -53,6 +53,8 @@ def tutorial_timing(game):
                   lambda: game.value("field_cursor") == 5, None)
     for i, at in enumerate((5, 5, 10), 1):
         assert game.value("field_cursor") == at
+        if game.value("guide_page") == 1:
+            game.press("a")
         y, x = divmod(at, 4)
         area = (24 * x + 4, 24 * y + 6, 24 * x + 20, 24 * y + 23)
         visible_press(game, "a", f"Pour {i} at cell {at}", area,
@@ -123,6 +125,7 @@ def buffered_during_harvest(boy, run, stage):
     assert boy.memory[run + SIDE] == 4
     tap(boy, "a")
     tap(boy, "a", rest=40)
+    tap(boy, "a")  # Read the second tutorial window before pouring.
     tap(boy, "a", rest=0)
     tick_until(boy, lambda: boy.memory[stage] != 0, frames=20, render=True)
     tap(boy, "a", rest=40)

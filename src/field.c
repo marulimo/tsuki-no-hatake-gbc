@@ -13,11 +13,12 @@
 #define PARTICLES 6
 #define FLASH_FRAMES 4
 #define PUFF_FRAMES 4
+#define PAINT_BATCH 6
 #define ANIMATION_FRAME_LIMIT 300
 
 enum { SOIL = 144, LINE, BAR_EMPTY, BAR_FULL, BIG_TEXT };
 enum { INK = 0, LEAF, TOMATO, PUMPKIN, GOLD, AIR, FLASH, SLATE };
-enum { IDLE, FLASHING, PUFFING };
+enum { IDLE, FLASHING, PUFFING, SYNCING, FAN_START, PUFF_PAINT, SETTLED };
 enum { NORMAL, DETAILS, FAN_CONFIRM, WRONG_CELL };
 
 #define DARK RGB8(16, 24, 40)
@@ -56,16 +57,17 @@ static const uint8_t *const crop_name[] = {
     msg_left, msg_lettuce, msg_turnip, msg_tomato, msg_pumpkin
 };
 static const uint8_t next_prompt[] = { GL_A, GL_DOWN, 0 };
+static const uint8_t flash[] = { FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH };
 
 static Run *current;
 static Crop shown[CELL_MAX];
 static Harvest harvest;
 static uint8_t x_at[CELL_MAX], y_at[CELL_MAX];
 static uint8_t tile_buffer[9 * 16], tile_index[9], tile_attribute[9];
-static uint8_t marked[CELL_MAX], cell_wave[CELL_MAX];
+static uint8_t marked[CELL_MAX], cell_wave[CELL_MAX], dirty[CELL_MAX];
 static uint8_t puff_from[PARTICLES], puff_to[PARTICLES], puffs;
-static uint8_t size, wave, age, clock, guide, message_mode, result;
-uint8_t field_anim_stage, field_cursor;
+static uint8_t size, wave, age, clock, guide, message_mode, result, paint_at;
+uint8_t field_anim_stage, field_cursor, guide_page;
 static uint16_t animation_start;
 
 static uint8_t side(void) { return current->field.side; }
@@ -124,22 +126,25 @@ static void paint(uint8_t at, bool attributes) {
     }
 }
 
-static void sync_field(void) {
+static bool sync_field(void) {
     const Field *s = &current->field;
-    uint8_t at;
-    for (at = 0; at < s->n; ++at) {
+    uint8_t at, painted = 0;
+    while (paint_at < s->n && painted < PAINT_BATCH) {
+        at = paint_at++;
         const Crop *c = &s->crop[at];
         Crop *v = &shown[at];
         if (marked[at] || v->kind != c->kind || v->need != c->need || v->fill != c->fill || v->gold != c->gold) {
             *v = *c;
             marked[at] = 0;
             paint(at, false);
+            ++painted;
         }
     }
+    return paint_at == s->n;
 }
 
 static void bg_row(uint8_t x, uint8_t y, uint8_t width_tiles, uint8_t tile, uint8_t palette) {
-    uint8_t ids[SCREEN_COLS], attrs[SCREEN_COLS];
+    uint8_t ids[SCREEN_COLS + 1], attrs[SCREEN_COLS + 1];
     memset(ids, tile, width_tiles);
     memset(attrs, palette, width_tiles);
     video_map(x, y, width_tiles, 1, ids, attrs);
@@ -160,6 +165,40 @@ static void hud_tank(uint8_t tank) {
     text_right(PANEL_LEFT, 7, 8, INK, tank);
 }
 
+static void hud_bank(void) {
+    uint8_t digits[21], line[9], n, integer, decimals, scale;
+    const uint8_t *unit;
+    uint8_t *p = line;
+    if (current->bank < 100000000UL) {
+        text_right(PANEL_LEFT, 9, 8, INK, current->bank);
+        return;
+    }
+    n = text_balance(digits, current->bank) - digits;
+    if (n > 16) {
+        scale = 16;
+        unit = msg_unit_kei;
+    } else if (n > 12) {
+        scale = 12;
+        unit = msg_unit_chou;
+    } else {
+        scale = 8;
+        unit = msg_unit_oku;
+    }
+    integer = n - scale;
+    decimals = 7u - integer - strlen((const char *)unit);
+    if (decimals > 2) decimals = 2;
+    memcpy(p, digits, integer);
+    p += integer;
+    if (decimals) {
+        *p++ = GL_DOT;
+        memcpy(p, digits + integer, decimals);
+        p += decimals;
+    }
+    n = text_append(p, unit) - line;
+    if (n < 8) text_row(PANEL_LEFT, 9, 8u - n, INK, NULL);
+    text_row(SCREEN_COLS - n, 9, n, INK, line);
+}
+
 static void hud_values(void) {
     uint8_t line[4], ids[8], attrs[8], i, progress;
     uint32_t goal = rules_goal(current), score = current->field.score;
@@ -171,7 +210,7 @@ static void hud_values(void) {
     }
     video_map(PANEL_LEFT, 5, 8, 1, ids, attrs);
     hud_tank(current->field.tank);
-    text_right(PANEL_LEFT, 9, 8, INK, current->bank);
+    hud_bank();
     line[0] = 0;
     text_row(PANEL_LEFT, 10, 8, SLATE, current->rain ? msg_fan : line);
     if (current->rain) {
@@ -203,16 +242,20 @@ static void describe(void) {
 static void show_result(void) {
     uint8_t line[28], gain[16], *p, row = 1;
     if (harvest.clear) {
+        message_row(0, FLASH, NULL);
+        message_row(1, FLASH, NULL);
         video_tall_text(4, MESSAGE_TOP, BIG_TEXT, FLASH, msg_goal_hit);
         row = 2;
     } else if (harvest.count >= 5) {
         p = text_append(text_number(line, harvest.count), msg_plants);
         text_glyph(text_glyph(p, GL_BANG), GL_BANG);
-        video_tall_text(1, MESSAGE_TOP, BIG_TEXT, GOLD, line);
+        message_row(0, FLASH, NULL);
+        message_row(1, FLASH, NULL);
+        video_tall_text(1, MESSAGE_TOP, BIG_TEXT, FLASH, line);
         row = 2;
     } else {
         text_append(text_number(line, harvest.count), msg_harvested);
-        message_row(0, GOLD, line);
+        message_row(0, FLASH, line);
     }
     p = text_number(text_append(line, msg_dots), harvest.base);
     p = text_glyph(p, GL_TIMES);
@@ -236,19 +279,19 @@ static void show_result(void) {
     if (harvest.clear) {
         p = text_number(text_glyph(text_append(line, msg_transfer), GL_SPACE), harvest.saved);
         text_append(text_glyph(p, GL_SPACE), msg_bank_in);
-        message_row(4, AIR, line);
-        text_row(17, 17, 2, AIR, next_prompt);
+        message_row(4, INK, line);
+        text_row(17, 17, 2, INK, next_prompt);
         return;
     }
     p = text_glyph(text_append(line, msg_bank), GL_SPACE);
-    text_balance(text_glyph(p, GL_PLUS), (uint16_t)harvest.over + harvest.stone + harvest.saved + (harvest.clear ? current->interest : 0ULL));
-    message_row(row + 1u, AIR, line);
+    text_number(text_glyph(p, GL_PLUS), (uint16_t)harvest.over + harvest.stone);
+    message_row(row + 1u, INK, line);
 }
 
 static void message(void) {
     clear_message();
     if (message_mode == FAN_CONFIRM) {
-        message_row(0, GOLD, msg_fan_confirm_1);
+        message_row(0, FLASH, msg_fan_confirm_1);
         message_row(1, INK, msg_fan_confirm_2);
         return;
     }
@@ -257,39 +300,53 @@ static void message(void) {
         if (harvest.clear) return;
         if (current->phase == DAY && harvest.count < 5) describe();
         else if (current->phase != DAY) {
-            message_row(4, GOLD, current->phase == OVER ? msg_over : msg_clear);
-            text_row(17, 17, 2, AIR, next_prompt);
+            message_row(4, FLASH, current->phase == OVER ? msg_over : msg_clear);
+            text_row(17, 17, 2, FLASH, next_prompt);
         }
         return;
     }
     if (current->phase != DAY) {
-        message_row(0, GOLD, current->phase == OVER ? msg_over : msg_clear);
-        text_row(17, 17, 2, AIR, next_prompt);
+        message_row(0, FLASH, current->phase == OVER ? msg_over : msg_clear);
+        text_row(17, 17, 2, INK, next_prompt);
         return;
     } else if (message_mode == DETAILS) {
         message_row(0, SLATE, msg_controls);
     } else if (guide == 1) {
         if (shown[5].fill == 0) {
-            message_row(0, GOLD, msg_guide1_1);
+            message_row(0, FLASH, msg_guide1_1);
             message_row(1, INK, msg_guide1_2);
+            message_row(2, INK, msg_guide1_3);
         } else {
-            message_row(0, GOLD, msg_guide2_1);
+            message_row(0, FLASH, msg_guide2_1);
             message_row(1, INK, msg_guide2_2);
+            message_row(2, INK, msg_guide2_3);
+            message_row(3, INK, msg_guide_frame_1);
+            message_row(4, INK, msg_guide_frame_2);
+            if (message_mode != WRONG_CELL) return;
         }
     } else if (guide == 2) {
-        message_row(0, GOLD, msg_guide3_1);
-        message_row(1, INK, msg_guide3_2);
-        message_row(2, INK, msg_guide3_3);
+        if (guide_page == 1) {
+            message_row(0, INK, msg_guide3_1);
+            message_row(1, INK, msg_guide3_2);
+            message_row(2, INK, msg_guide3_3);
+            message_row(3, FLASH, msg_fwd);
+        } else {
+            message_row(0, INK, msg_guide3_next_1);
+            message_row(1, INK, msg_guide3_next_2);
+            message_row(2, FLASH, msg_guide3_next_3);
+        }
     } else if (guide == 3) {
-        message_row(0, GOLD, msg_guide4_1);
+        message_row(0, INK, msg_guide4_1);
         message_row(1, INK, msg_guide4_2);
         message_row(2, INK, msg_guide4_3);
+        message_row(3, INK, msg_guide4_end);
     } else {
         uint8_t day = current->day;
         message_row(0, SLATE, msg_controls);
         if (day == 1) {
             message_row(1, INK, msg_day_note1_1);
             message_row(2, INK, msg_day_note1_2);
+            message_row(3, INK, msg_day_note1_3);
         }
         if (day == 3) message_row(1, INK, msg_day_note3);
         if (day == 5) {
@@ -301,7 +358,7 @@ static void message(void) {
             message_row(2, INK, msg_day_note7_2);
         }
     }
-    if (message_mode == WRONG_CELL) message_row(3, GOLD, msg_guide_wrong);
+    if (message_mode == WRONG_CELL) message_row(3, FLASH, msg_guide_wrong);
     describe();
 }
 
@@ -347,58 +404,53 @@ static void wave_number(void) {
     p = text_append(text_number(line, harvest.wave_end[wave]), msg_plants);
     if (last && harvest.count >= 2) p = text_glyph(p, GL_BANG);
     if (last && harvest.count >= 5) text_glyph(p, GL_BANG);
-    message_row(harvest.clear ? 2 : 1, last && harvest.count >= 5 ? FLASH : GOLD, line);
+    message_row(1, last && harvest.count >= 5 ? FLASH : INK, line);
 }
 
 static void flash_wave(void) {
-    uint8_t i, at;
     audio_effect(SFX_WAVE, wave);
-    for (i = wave_begin(); i < harvest.wave_end[wave]; ++i) {
-        at = harvest.cells[i];
-        marked[at] = 1;
-        shown[at].fill = shown[at].need;
-        paint(at, false);
-    }
+    paint_at = wave_begin();
     if (wave) wave_number();
     age = 0;
     field_anim_stage = FLASHING;
 }
 
 static void puff_wave(void) {
-    uint8_t i, j, at, to, n, adj[8], changed[CELL_MAX] = {0};
+    uint8_t i, j, at, to, n, adj[8];
+    memset(dirty, 0, sizeof(dirty));
     for (i = wave_begin(); i < harvest.wave_end[wave]; ++i) {
         at = harvest.cells[i];
         n = rules_neighbors(side(), at, current->up[ITEM_ROOT1 + shown[at].kind - 1u] != 0, adj);
         shown[at].kind = 0;
         marked[at] = 0;
-        paint(at, false);
+        dirty[at] = 1;
         for (j = 0; j < n; ++j) {
             to = adj[j];
             if (cell_wave[to] <= wave) continue;
             ++shown[to].fill;
-            changed[to] = 1;
+            dirty[to] = 1;
             if (puffs < PARTICLES) {
                 puff_from[puffs] = at;
                 puff_to[puffs++] = to;
             }
         }
     }
-    for (i = 0; i < current->field.n; ++i) {
-        if (changed[i]) paint(i, false);
-    }
-    age = 0;
-    field_anim_stage = PUFFING;
-    draw_puffs();
+    paint_at = 0;
+    field_anim_stage = PUFF_PAINT;
+}
+
+static void start_sync(void) {
+    hide_puffs();
+    SCX_REG = 0;
+    paint_at = 0;
+    field_anim_stage = SYNCING;
 }
 
 static void finish_harvest(void) {
-    hide_puffs();
-    SCX_REG = 0;
-    sync_field();
     hud_values();
-    result = guide != 2;
+    result = harvest.count && guide != 2;
     if (harvest.clear) audio_effect(SFX_CLEAR, 0);
-    else if (harvest.lost) audio_effect(SFX_EMPTY, 0);
+    else if (harvest.lost || harvest.spare) audio_effect(SFX_EMPTY, 0);
     else if (harvest.count >= 5) audio_effect(SFX_CHAIN, harvest.count);
     if (guide == 2) field_cursor = guide_cell();
     message();
@@ -406,9 +458,30 @@ static void finish_harvest(void) {
 }
 
 static void animate(void) {
+    uint8_t at, end, painted = 0;
     if (field_anim_stage == FLASHING) {
-        if (++age >= FLASH_FRAMES) puff_wave();
-        if (harvest.count >= 5) SCX_REG = age & 1u ? 2 : 0;
+        end = harvest.wave_end[wave];
+        while (paint_at < end && painted++ < PAINT_BATCH) {
+            at = harvest.cells[paint_at++];
+            marked[at] = 1;
+            shown[at].fill = shown[at].need;
+            paint(at, false);
+        }
+        if (paint_at == end && ++age >= FLASH_FRAMES) puff_wave();
+        if (harvest.count >= 5) SCX_REG = (clock & 1u) ? 2 : 0;
+    } else if (field_anim_stage == PUFF_PAINT) {
+        while (paint_at < current->field.n && painted < PAINT_BATCH) {
+            at = paint_at++;
+            if (dirty[at]) {
+                paint(at, false);
+                ++painted;
+            }
+        }
+        if (paint_at == current->field.n) {
+            age = 0;
+            field_anim_stage = PUFFING;
+            draw_puffs();
+        }
     } else if (field_anim_stage == PUFFING) {
         if (++age < PUFF_FRAMES) {
             draw_puffs();
@@ -416,13 +489,12 @@ static void animate(void) {
         }
         hide_puffs();
         if (++wave < harvest.waves) flash_wave();
-        else finish_harvest();
+        else start_sync();
     }
 }
 
 static void pour(uint8_t op) {
     uint8_t i, j, at, tank_before = current->field.tank;
-    static const uint8_t flash[] = { FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH, FLASH };
     const Crop *picked = &shown[field_cursor];
     bool redraw = result || message_mode != NORMAL || guide == 1 || guide == 3;
     if (op != OP_RAIN && picked->fill + 1u >= picked->need) {
@@ -430,23 +502,29 @@ static void pour(uint8_t op) {
         set_bkg_attributes(x_at[field_cursor], y_at[field_cursor], size, size, flash);
     }
     if (!rules_apply(current, op, &harvest)) return;
-    audio_effect(SFX_POUR, 0);
+    if (op != OP_RAIN) audio_effect(SFX_POUR, 0);
     message_mode = NORMAL;
     result = 0;
-    if (guide == 1 && harvest.count && op == 5) guide = 2;
-    else if (guide == 2 && harvest.count >= 2 && op == 10) guide = 3;
+    if (guide == 1 && harvest.count && op == 5) {
+        guide = 2;
+        guide_page = 1;
+    } else if (guide == 2 && harvest.count >= 2 && op == 10) {
+        guide = 3;
+        guide_page = 0;
+    }
     else if (guide == 3) guide = 0;
     if (!harvest.count) {
-        if (op == OP_RAIN) sync_field();
-        else {
+        if (op == OP_RAIN) {
+            start_sync();
+        } else {
             shown[field_cursor] = current->field.crop[field_cursor];
             paint(field_cursor, false);
+            hud_tank(current->field.tank);
+            if (harvest.lost || harvest.spare) audio_effect(SFX_EMPTY, 0);
+            if (current->phase != DAY) field_anim_stage = SETTLED;
+            else if (redraw) message();
+            else describe();
         }
-        if (op == OP_RAIN) hud_values();
-        else hud_tank(current->field.tank);
-        if (harvest.lost || harvest.spare) audio_effect(SFX_EMPTY, 0);
-        if (redraw || current->phase != DAY) message();
-        else describe();
         return;
     }
     if (op == OP_RAIN) {
@@ -456,15 +534,14 @@ static void pour(uint8_t op) {
     }
     wave = 0;
     animation_start = input_frame();
-    flash_wave();
     if (op != OP_RAIN) hud_tank(tank_before - 1u);
     memset(cell_wave, 255, sizeof(cell_wave));
     for (i = 0, j = 0; i < harvest.waves; ++i) {
         for (; j < harvest.wave_end[i]; ++j) cell_wave[harvest.cells[j]] = i;
     }
     clear_message();
-    message_row(0, GOLD, msg_chain);
-    if (harvest.clear) video_tall_text(4, MESSAGE_TOP, BIG_TEXT, FLASH, msg_goal_hit);
+    message_row(0, FLASH, msg_chain);
+    flash_wave();
     wave_number();
 }
 
@@ -490,6 +567,7 @@ void field_enter(Run *run) BANKED {
     field_cursor = wave = age = clock = puffs = message_mode = result = field_anim_stage = 0;
     guide = run->day == 1 && run->first && run->field.best < 4
         ? (run->field.pops ? 2 : 1) : 0;
+    guide_page = guide == 2 ? 1 : 0;
     if (guide && run->phase == DAY) field_cursor = guide_cell();
     size = side() == 4 ? 3 : 2;
     offset = (BOARD_TILES - side() * size) / 2u;
@@ -503,8 +581,7 @@ void field_enter(Run *run) BANKED {
     set_sprite_data(0, 3, sprites);
     set_bkg_data(SOIL, sizeof(decoration) / 16, decoration);
     // SCX shake exposes the next map column. Fill it so the edge stays dark.
-    fill_bkg_rect(0, 0, 21, SCREEN_ROWS, SOIL);
-    for (i = 0; i < SCREEN_ROWS; ++i) bg_row(0, i, SCREEN_COLS, SOIL, INK);
+    for (i = 0; i < SCREEN_ROWS; ++i) bg_row(0, i, SCREEN_COLS + 1, SOIL, INK);
     bg_row(0, 12, SCREEN_COLS, LINE, SLATE);
     for (i = 0; i < run->field.n; ++i) {
         x_at[i] = offset + (i % side()) * size;
@@ -529,10 +606,17 @@ void field_enter(Run *run) BANKED {
 uint8_t field_frame(void) BANKED {
     uint8_t key;
     ++clock;
-    if (animating()) {
+    if (field_anim_stage == FAN_START) {
+        pour(OP_RAIN);
+    } else if (field_anim_stage == SETTLED) {
+        message();
+        field_anim_stage = IDLE;
+    } else if (field_anim_stage == SYNCING) {
+        if (sync_field()) finish_harvest();
+    } else if (animating()) {
         if (input_pending(J_A) || (uint16_t)(input_frame() - animation_start) >= ANIMATION_FRAME_LIMIT) {
             // Keep any skip press queued for the field.
-            finish_harvest();
+            start_sync();
         } else {
             animate();
         }
@@ -543,13 +627,23 @@ uint8_t field_frame(void) BANKED {
         } else if (key == J_START) {
             return FIELD_PAUSE;
         } else if (message_mode == FAN_CONFIRM) {
-            if (key == J_A) pour(OP_RAIN);
+            if (key == J_A) {
+                audio_effect(SFX_POUR, 0);
+                set_bkg_attributes(x_at[field_cursor], y_at[field_cursor], size, size, flash);
+                marked[field_cursor] = 1;
+                message_row(0, FLASH, msg_fan);
+                message_row(1, INK, NULL);
+                field_anim_stage = FAN_START;
+            }
             else if (key == J_B || key == J_SELECT) {
                 message_mode = NORMAL;
                 message();
             }
         } else if (key == J_A) {
-            if (guide && guide < 3 && field_cursor != guide_cell()) {
+            if (guide == 2 && guide_page == 1) {
+                guide_page = 2;
+                message();
+            } else if (guide && guide < 3 && field_cursor != guide_cell()) {
                 message_mode = WRONG_CELL;
                 result = 0;
                 audio_effect(SFX_DENIED, 0);
@@ -562,6 +656,10 @@ uint8_t field_frame(void) BANKED {
         } else if (key == J_SELECT && current->rain) {
             message_mode = FAN_CONFIRM;
             message();
+            // Let the prompt reach the LCD before accepting a new A edge.
+            // Other buffered field input stays in order.
+            vsync();
+            input_discard_button(J_A);
         } else {
             move_cursor(key);
         }

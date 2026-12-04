@@ -1,7 +1,8 @@
 """Capture the acceptance 6 screens from the release cartridge."""
 from build_rom import ROOT, ROM
 from emulator import emulator, read, tick_until
-from play_through import Game, HOWTO, RECORDS, SCENE, SEED, lose, plan
+from play_through import Game, FIELD, HOWTO, RECORDS, SCENE, SEED, lose, plan
+from test_rom_regressions import balance_views
 
 OUT = ROOT / "evidence" / "shots"
 
@@ -28,15 +29,30 @@ NAMES = {
     "day1-clear": "26-goal",
     "field-5x5": "04-5x5-field",
     "field-6x6": "05-6x6-field",
+    "guide-frame": "27-guide-bright-frame",
+    "guide-right-below": "28-guide-right-below",
+    "guide-spread": "29-guide-spread",
+    "guide-grow-neighbors": "30-guide-grow-neighbors",
+    "help-score": "31-how-to-score",
+    "shop-short": "32-shop-unaffordable",
+    "bank-field": "33-field-large-bank",
+    "bank-shop": "34-shop-large-bank",
+    "bank-inventory": "35-inventory-large-bank",
+    "retry-menu": "36-loss-retry",
+    "loss-title": "37-loss-title",
 }
 
 
-def field_views(game, frames):
+def field_views(game, frames, capture):
     game.first_field()
     boy = game.boy
     game.field_key(5)
+    game.capture("guide-frame", capture)
     game.field_key(5, rest=25)
     game.finish_animation()
+    game.capture("guide-right-below", capture)
+    game.press("a")
+    game.capture("guide-spread", capture)
     game.field_key(10, rest=0)
     tick_until(boy, lambda: game.value("field_anim_stage") == 2, frames=45, render=True)
     tick_until(boy, lambda: game.value("field_anim_stage") == 1, frames=45, render=True)
@@ -49,6 +65,8 @@ def field_views(game, frames):
     game.finish_animation()
     assert game.get(144, 4) == 380
     frames["03-4x4-formula"] = boy.screen.image.copy()
+    game.press("left")
+    game.capture("guide-grow-neighbors", capture)
 
     # Two more pours leave precisely the two adjacent, primed cells 5 and 9.
     game.field_key(5, rest=14)
@@ -83,19 +101,27 @@ def main():
         game.capture("records", capture)
 
     with emulator(ROM) as boy:
-        field_views(Game(boy), frames)
+        field_views(Game(boy), frames, capture)
 
     with emulator(ROM) as boy:
         game = Game(boy)
-        lose(game, capture)
+        lose(game, capture, action="title")
+        game.expect(FIELD)
         game.press("start")
         game.press("down")
         game.press("down")
         game.press("a")
         game.expect(SCENE, HOWTO)
         game.capture("help", capture)
+        for _ in range(3):
+            game.press("a")
+            game.ready()
+        game.expect(SCENE, HOWTO)
+        assert game.value("scene_page") == 3
+        game.capture("help-score", capture)
         game.advance_scene(HOWTO, skip=True)
 
+    balance_views(capture)
     assert len(frames) == len(NAMES) + 4, sorted(frames)
     for name, frame in sorted(frames.items()):
         path = OUT / (name + ".png")

@@ -39,6 +39,10 @@ class Mailbox:
     def get_bytes(self, name, size):
         return read(self.boy, self.address[name], size)
 
+    def write_run(self, offset, value, size=1):
+        at = self.address["test_run"] + offset
+        self.boy.memory[at:at + size] = list(value.to_bytes(size, "little"))
+
     def command(self, value):
         self.set("test_command", value)
         tick_until(self.boy, lambda: self.get("test_command") == 0)
@@ -80,6 +84,31 @@ class Mailbox:
             out.extend([state[at], state[at + 1], prices[i], available[i]] if i < count else [255, 0, 0, 0])
         out.append(count)
         return out
+
+
+def numeric_bounds(mailbox):
+    max_u32 = 2 ** 32 - 1
+    limit = int.from_bytes(mailbox.get_bytes("test_reroll_max", 4), "little")
+    # After n rerolls the spent balance is n*(n+2) and the next
+    # price is 2*n+3. Even a bank that can pay more stops at this limit.
+    assert limit == (max_u32 - 3) // 2
+    assert 2 * limit + 3 == max_u32 < 2 * (limit + 1) + 3
+    mailbox.start({"seed": 1, "hard": 0, "first": 0})
+    mailbox.write_run(179, limit * (limit + 2) + max_u32, 8)
+    mailbox.write_run(207, limit - 1, 4)
+    mailbox.write_run(212, 1)  # Shop, with unshown stock.
+    mailbox.step(40)
+    assert mailbox.snapshot()[:2] == [1, max_u32]
+    mailbox.step(40)
+    assert mailbox.snapshot()[:2] == [0, max_u32]
+    print(f"PASS reroll upper bound: {limit} per shop; final quote {max_u32}; further reroll refused")
+
+    mailbox.start({"seed": 1, "hard": 1, "first": 1})
+    mailbox.write_run(175, max_u32 - 1, 4)
+    for op in (5, 5, 10):
+        mailbox.step(op)
+    assert int.from_bytes(mailbox.get_bytes("test_run", 179)[175:], "little") == max_u32
+    print(f"PASS out-of-range total: saturated at {max_u32}")
 
 
 def main():
@@ -124,6 +153,7 @@ def main():
                     raise AssertionError(
                         f"Balance {initial} level={level}: ROM={actual}, Web={(rounded, int(interest))}"
                     )
+        numeric_bounds(mailbox)
     print(f"PASS jar: {2 * len(balance_rows)} ROM comparisons at small and binary64 boundary balances")
     print(f"PASS rules: {count} runs; {matched}/{steps} operations matched; all initial states matched")
 

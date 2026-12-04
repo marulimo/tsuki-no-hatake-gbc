@@ -82,6 +82,14 @@ void rules_new(Run *r, uint32_t seed, bool hard, bool first) BANKED {
     rules_start_day(r);
 }
 
+void rules_retry(Run *r, const Run *morning) BANKED {
+    uint8_t help = morning->help + HELP_STEP;
+    if (help > HELP_MAX) help = HELP_MAX;
+    if (r != morning) *r = *morning;
+    r->field.tank += help - r->help;
+    r->help = help;
+}
+
 uint32_t rules_goal(const Run *r) BANKED {
     return (r->hard ? hard_goal : normal_goal)[r->day];
 }
@@ -149,7 +157,11 @@ static void resolve(Run *r, Harvest *ev) {
     if (end >= 10) ev->bonus2 *= 1u + r->up[ITEM_CART];
     ev->gain = (uint32_t)(POINTS_PER_DOT / 2u) * ev->base * end * ev->bonus2;
     s->score += ev->gain;
-    r->total += ev->gain;
+    // Every day stops at its goal plus at most one harvest. Failed days are
+    // rolled back. Even hard + hundred days is bounded by 942089250 points
+    // (tools/rules_cases.js checks the goals, board sizes and multipliers).
+    if (r->total > UINT32_MAX - ev->gain) r->total = UINT32_MAX;
+    else r->total += ev->gain;
     s->pops += end;
     r->pops += end;
     ++s->chains;
@@ -183,13 +195,21 @@ static void resolve(Run *r, Harvest *ev) {
     }
 }
 
+static uint8_t group_max(const Run *r, uint8_t group) {
+    return group == 1 ? 2u + r->up[ITEM_LOAM] : 1u + r->up[ITEM_NET];
+}
+
+uint8_t rules_group_max(const Run *r, uint8_t group) BANKED {
+    return group_max(r, group);
+}
+
 static bool is_open(const Run *r, uint8_t id) {
     const ItemRule *it = &item_rules[id];
     uint8_t i, owned = 0, max;
     if (r->up[id] >= it->max || (it->ura && !r->ura)) return false;
     if (it->needs != NO_ITEM && !r->up[it->needs]) return false;
     if (!it->group || r->up[id]) return true;
-    max = it->group == 1 ? 2u + r->up[ITEM_LOAM] : 1u + r->up[ITEM_NET];
+    max = group_max(r, it->group);
     for (i = 0; i < ITEM_COUNT; ++i) if (item_rules[i].group == it->group && r->up[i]) ++owned;
     return owned < max;
 }
@@ -206,13 +226,19 @@ uint16_t rules_price(const Run *r, uint8_t id) BANKED {
     return price(r, id);
 }
 
-static bool can_buy(const Run *r, uint8_t at) {
+static bool can_stock(const Run *r, uint8_t at) {
     uint8_t id;
     if (r->phase != SHOP || at >= r->offer_count || r->offers[at].sold) return false;
     id = r->offers[at].id;
-    if (id == ITEM_RAIN ? r->rain >= item_rules[ITEM_RAIN].max + r->up[ITEM_VANE] : !is_open(r, id))
-        return false;
-    return r->bank >= price(r, id);
+    return id == ITEM_RAIN ? r->rain < item_rules[ITEM_RAIN].max + r->up[ITEM_VANE] : is_open(r, id);
+}
+
+bool rules_can_stock(const Run *r, uint8_t at) BANKED {
+    return can_stock(r, at);
+}
+
+static bool can_buy(const Run *r, uint8_t at) {
+    return can_stock(r, at) && r->bank >= price(r, r->offers[at].id);
 }
 
 bool rules_can_buy(const Run *r, uint8_t at) BANKED {
@@ -259,6 +285,7 @@ static void make_offers(Run *r, const uint8_t *avoid) {
 }
 
 static uint32_t reroll_price(const Run *r) {
+    if (r->rerolls >= REROLL_MAX) return UINT32_MAX;
     return 3UL + 2UL * r->rerolls;
 }
 
@@ -276,7 +303,7 @@ static bool unshown_available(const Run *r, const uint8_t *shown) {
 
 bool rules_can_reroll(const Run *r) BANKED {
     uint8_t shown[ITEM_COUNT];
-    if (r->phase != SHOP) return false;
+    if (r->phase != SHOP || r->rerolls >= REROLL_MAX) return false;
     shown_items(r, shown);
     return unshown_available(r, shown);
 }
@@ -357,7 +384,7 @@ bool rules_apply(Run *r, uint8_t op, Harvest *ev) BANKED {
         return true;
     }
     if (op == OP_REROLL) {
-        if (r->phase != SHOP || r->bank < reroll_price(r)) return false;
+        if (r->phase != SHOP || r->rerolls >= REROLL_MAX || r->bank < reroll_price(r)) return false;
         shown_items(r, shown);
         if (!unshown_available(r, shown)) return false;
         r->bank = bank_round(r->bank - reroll_price(r));
@@ -371,13 +398,6 @@ bool rules_apply(Run *r, uint8_t op, Harvest *ev) BANKED {
         ++r->day;
         ++r->ops;
         r->help = 0;
-        rules_start_day(r);
-        return true;
-    }
-    if (op == OP_HELP) {
-        if (r->ura || (r->phase != DAY && r->phase != OVER)) return false;
-        r->help += HELP_STEP;
-        if (r->help > HELP_MAX) r->help = HELP_MAX;
         rules_start_day(r);
         return true;
     }

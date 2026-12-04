@@ -158,7 +158,7 @@ def preview():
     print(f"WROTE {out.relative_to(ROOT).as_posix()} ({image.width * 4}x{image.height * 4})")
 
 
-def generate(copy, show_preview=False):
+def generate(copy):
     SOURCE.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(exist_ok=True)
     if copy:
@@ -189,8 +189,6 @@ def generate(copy, show_preview=False):
     (OUT / "crop_data.h").write_text(header + "#endif\n", encoding="utf-8", newline="\n")
     (OUT / "crop_data.c").write_text(code, encoding="utf-8", newline="\n")
     print("Generated crop tiles: 4 crops x 3 stages x 2 sizes")
-    if show_preview:
-        preview()
 
 
 if __name__ == "__main__":
@@ -198,4 +196,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy", action="store_true", help="copy the twelve source PNGs from WEB_SRC")
     parser.add_argument("--preview", action="store_true", help="write the 4x compact crop contact sheet")
     args = parser.parse_args()
-    generate(args.copy, args.preview)
+    if args.preview:
+        preview()
+    else:
+        generate(args.copy)

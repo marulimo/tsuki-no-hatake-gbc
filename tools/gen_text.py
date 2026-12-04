@@ -122,10 +122,10 @@ def generate(check):
             if len(word) > 18 or any(ch not in GLYPH or ch in "!?()" for ch in word):
                 raise SystemExit(f"Invalid text {name}: {word!r}")
         art = entry.get("art")
-        if group == "shop_say":
+        if group == "shop_say" or "\n" in kana:
             rows = kana.splitlines()
             if len(rows) > 3 or any(not row or len(row) > 18 for row in rows):
-                raise SystemExit(f"Shop greeting exceeds three timed rows: {name}")
+                raise SystemExit(f"Explicit rows exceed three by eighteen glyphs: {name}")
             pages = [rows]
         else:
             pages = paginate(words, name, bool(art) or group == "item_info")

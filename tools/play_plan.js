@@ -9,9 +9,19 @@ const random = R.rng32(seed * 7 + 1);
 const run = R.newRun(seed, {first: Boolean(first)});
 const phases = ['day', 'shop', 'won', 'over'];
 const operations = [];
+let log = [];
 function apply(op) {
   const before = [run.day, phases.indexOf(run.phase), run.s.best, run.s.score];
-  assert(R.apply(run, op), 'Operation rejected: ' + op);
+  if (op === R.OP.HELP) {
+    // Match the Web result screen: remove today's failed attempt.
+    let at = log.lastIndexOf(R.OP.LEAVE) + 1;
+    while (log[at] === R.OP.HELP) at++;
+    log = log.slice(0, at).concat(R.OP.HELP);
+    Object.assign(run, R.replay(seed, log, {first: Boolean(first)}));
+  } else {
+    assert(R.apply(run, op), 'Operation rejected: ' + op);
+    log.push(op);
+  }
   operations.push([op, ...before, run.day, phases.indexOf(run.phase), run.s.best, run.s.score, run.s.tank]);
 }
 

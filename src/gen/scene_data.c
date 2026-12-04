@@ -164,6 +164,10 @@ extern const uint8_t help_shop_tiles[];
 extern const uint8_t help_shop_map[];
 extern const uint8_t help_shop_attrs[];
 extern const palette_color_t help_shop_palette[];
+extern const uint8_t help_score_tiles[];
+extern const uint8_t help_score_map[];
+extern const uint8_t help_score_attrs[];
+extern const palette_color_t help_score_palette[];
 const Picture pictures[ART_COUNT] = {
     { 0 },
     { BANK(art_00), 175, 18, title_tiles, title_map, title_attrs, title_palette },
@@ -204,4 +208,5 @@ const Picture pictures[ART_COUNT] = {
     { BANK(art_11), 62, 11, help_spread_tiles, help_spread_map, help_spread_attrs, help_spread_palette },
     { BANK(art_12), 63, 11, help_chain_tiles, help_chain_map, help_chain_attrs, help_chain_palette },
     { BANK(art_12), 158, 11, help_shop_tiles, help_shop_map, help_shop_attrs, help_shop_palette },
+    { BANK(art_12), 60, 11, help_score_tiles, help_score_map, help_score_attrs, help_score_palette },
 };

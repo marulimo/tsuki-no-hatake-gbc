@@ -8,6 +8,8 @@ typedef struct {
     uint32_t normal_best, hard_best, hundred_score, wins;
     uint8_t hundred_day, chain_best;
     uint8_t has_active, has_completed, seen_opening, learned, muted;
+    uint8_t hundred_won;
+    Run morning;
 } Save;
 
 extern Save storage;

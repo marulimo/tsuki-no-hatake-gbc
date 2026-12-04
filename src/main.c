@@ -102,14 +102,18 @@ static void show_shop(bool returning) {
 }
 
 static void day_start(void) {
+    storage.morning = game_run;
     checkpoint();
     input_discard();
     show_field();
 }
 
 static void hundred_record(void) {
-    if (game_run.day > storage.hundred_day ||
-        (game_run.day == storage.hundred_day && game_run.total > storage.hundred_score)) {
+    bool won = game_run.phase == WON;
+    if (won > storage.hundred_won || (won == storage.hundred_won &&
+        (game_run.day > storage.hundred_day ||
+         (game_run.day == storage.hundred_day && game_run.total > storage.hundred_score)))) {
+        storage.hundred_won = won;
         storage.hundred_day = game_run.day;
         storage.hundred_score = game_run.total;
     }
@@ -118,10 +122,8 @@ static void hundred_record(void) {
 static void next_day(void) {
     Harvest event;
     rules_apply(&game_run, OP_LEAVE, &event);
-    if (game_run.ura) {
-        hundred_record();
-        day_start();
-    } else {
+    if (game_run.ura) day_start();
+    else {
         open_scene(SC_DAY2 + game_run.day - 2u);
     }
 }
@@ -144,41 +146,44 @@ static void show_loss(void) {
     draw_loss();
 }
 
-static void finish_field(void) {
+static void save_day_end(void) {
     uint32_t *best;
     if (game_run.ura) hundred_record();
-    if (game_run.phase == OVER) {
-        if (game_run.ura) {
-            storage.has_active = 0;
-            save_write();
-        } else {
-            checkpoint();
-        }
-        open_scene(game_run.ura ? SC_OVER_LONG : SC_OVER);
+    if (game_run.phase == SHOP) {
+        if (!game_run.ura) storage.recap[game_run.day - 1u] = game_run.field.score;
+        storage.morning.day = 0;
+        checkpoint();
         return;
     }
-    if (!game_run.ura) storage.recap[game_run.day - 1u] = game_run.field.score;
-    if (game_run.phase == SHOP) {
-        checkpoint();
+    storage.has_active = 0;
+    if (!game_run.ura) {
+        best = game_run.hard ? &storage.hard_best : &storage.normal_best;
+        if (game_run.total > *best) *best = game_run.total;
+        if (game_run.phase == OVER) {
+            rules_retry(&storage.active, &storage.morning);
+            storage.morning = storage.active;
+            storage.has_active = 1;
+        } else {
+            storage.recap[game_run.day - 1u] = game_run.field.score;
+            ++storage.wins;
+            storage.completed = game_run;
+            storage.has_completed = 1;
+        }
+    }
+    if (!storage.has_active) storage.morning.day = 0;
+    save_write();
+}
+
+static void finish_field(void) {
+    if (game_run.phase == OVER) {
+        open_scene(game_run.ura ? SC_OVER_LONG : SC_OVER);
+    } else if (game_run.phase == SHOP) {
         if (game_run.day == 1) open_scene(SC_ROBOT);
         else show_shop(false);
-        return;
-    }
-
-    storage.has_active = 0;
-    if (game_run.ura) {
-        save_write();
+    } else if (game_run.ura) {
         screen = HUNDRED_END;
         ui_prompt(msg_hundred_clear, 0, msg_fwd);
-        return;
-    }
-    best = game_run.hard ? &storage.hard_best : &storage.normal_best;
-    if (game_run.total > *best) *best = game_run.total;
-    ++storage.wins;
-    storage.completed = game_run;
-    storage.has_completed = 1;
-    save_write();
-    open_scene(SC_ENDING);
+    } else open_scene(SC_ENDING);
 }
 
 static void start_selected(uint8_t choice) {
@@ -187,6 +192,7 @@ static void start_selected(uint8_t choice) {
     if (choice == MENU_HUNDRED) {
         game_run = storage.completed;
         rules_apply(&game_run, OP_URA, &event);
+        storage.morning.day = 0;
         checkpoint();
         show_shop(false);
         return;
@@ -200,8 +206,22 @@ static void start_selected(uint8_t choice) {
 static void resume(void) {
     game_run = storage.active;
     if (game_run.phase == SHOP) show_shop(false);
-    else if (game_run.phase == OVER) open_scene(SC_OVER);
-    else show_field();
+    else {
+        // Version 1 only saved the current state. If no morning survived,
+        // rebuild the field and discard the day's known score and counters.
+        if (!storage.morning.day) {
+            storage.morning = game_run;
+            storage.morning.total -= game_run.field.score;
+            storage.morning.pops -= game_run.field.pops;
+            storage.morning.taps -= game_run.field.taps;
+            rules_start_day(&storage.morning);
+        }
+        if (game_run.phase == OVER) {
+            save_day_end();
+            game_run = storage.active;
+        }
+        show_field();
+    }
 }
 
 static void start_help(void) {
@@ -245,18 +265,11 @@ static void menu_press(void) {
         case MENU_INVENTORY: open_inventory(); break;
         case MENU_TITLE:
             if (screen == PAUSE) checkpoint();
-            else {
-                storage.has_active = 0;
-                save_write();
-            }
             open_title();
             break;
-        case MENU_RETRY: {
-            Harvest event;
-            rules_apply(&game_run, OP_HELP, &event);
-            day_start();
+        case MENU_RETRY:
+            resume();
             break;
-        }
     }
 }
 
@@ -270,6 +283,8 @@ static void menu_frame(uint8_t key) {
         else draw_loss();
     } else if (key == J_A) {
         menu_press();
+    } else if (screen == LOSS && key == J_B) {
+        open_title();
     } else if (screen == PAUSE && (key == J_B || key == J_START)) {
         if (paused_from == STORE) show_shop(true);
         else show_field();
@@ -300,11 +315,13 @@ static void scene_done(void) {
 }
 
 static void frame(void) {
-    uint8_t key, result;
+    uint8_t key, result, phase;
     if (screen == FIELD) {
+        phase = game_run.phase;
         result = field_frame();
         if (game_run.best > storage.chain_best) storage.chain_best = game_run.best;
         if (game_run.first && game_run.day == 1 && game_run.field.best >= 4) storage.learned = 1;
+        if (phase == DAY && game_run.phase != DAY) save_day_end();
         if (result == FIELD_PAUSE) open_pause();
         if (result == FIELD_FINISHED) finish_field();
         return;

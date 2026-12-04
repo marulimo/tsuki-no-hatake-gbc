@@ -34,7 +34,11 @@ GitHub の [Releases](../../releases) から `tsuki-no-hatake.gbc` を入手し�
 
 ### ModRetro Chromatic
 
-このカートリッジの形式はカラー専用、MBC5 + RAM + BATTERY（0x1B）、セーブ RAM 8 KiB、ROM 2 MiB 以下です。公式の書きこみ先は Codex Cartridge です。書きこみ手順は [ModRetro の公式ガイド](https://support.modretro.com/en_us/chromatic-codex-edition-quickstart-guide-By1iOlcMg) を参照してください。本作の実機起動とセーブは未確認です。
+このカートリッジの形式はカラー専用、MBC5 + RAM + BATTERY（0x1B）、セーブ RAM 8 KiB、ROM 2 MiB 以下です。書きこみには Codex Cartridge を使います。[ModRetro の公式ガイド](https://support.modretro.com/en_us/chromatic-codex-edition-quickstart-guide-By1iOlcMg) に沿って準備してください。
+
+1. Chromatic Firmware Updater を使い、USB 接続した Chromatic 本体のファームウェアを更新します。
+2. Updater で `Ctrl+I`（macOS は `Cmd+I`）を押し、Codex Edition のアクティベーションコードを入力して開発者モードを有効にします。
+3. Codex Cartridge を装着し、公式ガイドの手順で `tsuki-no-hatake.gbc` を書きこみます。
 
 ## ビルド
 
@@ -73,6 +77,7 @@ python tools/shots.py
 python tools/gen_text.py --check
 python tools/check_public.py
 python tools/test_audio.py
+python tools/test_rom_regressions.py
 python tools/gen_scenes.py --report
 python tools/gen_crops.py --preview
 ```
@@ -81,4 +86,6 @@ python tools/gen_crops.py --preview
 
 ## ライセンス
 
-コードは [MIT ライセンス](LICENSE) です。絵、文、曲は、この ROM を遊ぶ、ビルドするための再配布は可、別の作品への流用は不可です。書体とツールチェーンのライセンスは [使用書体とビルドツール](docs/LICENSES.md) を参照してください。
+- `src/`（`src/gen/` を除く）と `tools/` のプログラムには [MIT ライセンス](LICENSE) が適用されます。`tools/oracle/` には Web 版と同じルールの写しを収録しており、こちらも MIT です。
+- `assets/`、`data/`、`docs/img/`、`evidence/`、`src/gen/` に含まれる絵・文・曲とその変換物、およびビルドした ROM は、本作を遊ぶため、またはビルドするために再配布できます。別の作品への流用はできません。
+- 書体とツールチェーン固有のライセンスは [使用書体とビルドツール](docs/LICENSES.md) を参照してください。

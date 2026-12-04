@@ -30,10 +30,6 @@ void input_init(void) {
     add_VBL(input_vblank);
 }
 
-uint8_t input_peek(void) {
-    return read_at == write_at ? 0 : queue[read_at];
-}
-
 bool input_pending(uint8_t button) {
     uint8_t at = read_at, end = write_at;
     while (at != end) {
@@ -50,11 +46,23 @@ uint16_t input_frame(void) {
 }
 
 uint8_t input_next(void) {
-    uint8_t button = input_peek();
-    if (button) read_at = (read_at + 1u) & (QUEUE_SIZE - 1u);
-    return button;
+    uint8_t button;
+    while (read_at != write_at) {
+        button = queue[read_at];
+        read_at = (read_at + 1u) & (QUEUE_SIZE - 1u);
+        if (button) return button;
+    }
+    return 0;
 }
 
 void input_discard(void) {
     read_at = write_at;
+}
+
+void input_discard_button(uint8_t button) {
+    uint8_t at = read_at, end = write_at;
+    while (at != end) {
+        if (queue[at] == button) queue[at] = 0;
+        at = (at + 1u) & (QUEUE_SIZE - 1u);
+    }
 }

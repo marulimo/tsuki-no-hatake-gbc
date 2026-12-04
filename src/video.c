@@ -8,7 +8,7 @@
 static const palette_color_t ui_colors[] = {
     UI_BG, RGB8(61, 79, 107), RGB8(120, 176, 200), RGB8(255, 239, 192),
     UI_BG, RGB8(53, 82, 114), RGB8(111, 159, 205), RGB8(120, 235, 253),
-    UI_BG, RGB8(45, 54, 73), RGB8(83, 96, 114), RGB8(150, 160, 179)
+    UI_BG, RGB8(45, 54, 73), RGB8(83, 96, 114), RGB8(189, 201, 220)
 };
 
 void video_begin(void) NONBANKED {

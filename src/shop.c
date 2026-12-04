@@ -38,14 +38,29 @@ static void draw_greeting(void) {
 }
 
 static void description(void) {
-    uint8_t i, id, line[19], *p;
+    uint8_t i, id, group, line[19], *p;
+    const uint8_t *row;
     for (i = 14; i < 18; ++i) text_row(1, i, 18, UI_TEXT, 0);
     if (shop_choice < current->offer_count) {
         id = current->offers[shop_choice].id;
-        for (i = 0; i < 3; ++i)
-            text_row(1, 14 + i, 18, UI_TEXT, item_info[id][info_page][i]);
+        group = item_rules[id].group;
+        for (i = 0; i < 3; ++i) {
+            row = item_info[id][info_page][i];
+            if (group && row) {
+                text_append(line, row);
+                for (p = line; *p; ++p) {
+                    if (*p == GL_ZERO) *p += rules_group_max(current, group);
+                }
+                row = line;
+            }
+            text_row(1, 14 + i, 18, UI_TEXT, row);
+        }
         if (item_info[id][1][0]) text_row(1, 17, 18, UI_ACTIVE, msg_shop_more);
         if (rules_can_buy(current, shop_choice)) text_row(14, 17, 5, UI_ACTIVE, msg_shop_buy);
+        else if (rules_can_stock(current, shop_choice)) {
+            text_row(1, 17, 18, UI_ACTIVE, msg_short_bank);
+            if (item_info[id][1][0]) text_row(13, 17, 6, UI_ACTIVE, msg_shop_more_short);
+        }
     } else if (shop_choice == current->offer_count + 1u) {
         p = text_append(text_number(line, current->day + 1u), msg_day);
         text_append(text_glyph(p, GL_SPACE), msg_goal);
@@ -56,8 +71,10 @@ static void description(void) {
         text_row(12, 17, 7, UI_ACTIVE, msg_fwd);
     } else if (can_mix()) {
         text_row(1, 17, 18, UI_ACTIVE, msg_shop_mix);
+    } else if (rules_can_reroll(current)) {
+        text_row(1, 17, 18, UI_ACTIVE, msg_short_bank);
     }
-    if (denied) text_row(1, 17, 18, UI_ACTIVE, denied == 1 ? msg_short_bank : msg_unavailable);
+    if (denied == 2) text_row(1, 17, 18, UI_ACTIVE, msg_unavailable);
 }
 
 static void draw_selection(void) {
@@ -74,13 +91,15 @@ static void draw_price(uint8_t y, uint8_t palette, uint32_t price) {
 }
 
 static void draw_shop(void) {
-    uint8_t i, id, y, palette, level, max, line[12], goal[11], *p;
+    uint8_t i, id, y, palette, level, max, line[12], goal[11], balance[21], *p;
     video_panel();
     video_icon_colors();
     set_bkg_data(20, 1, bottle);
-    text_row(0, 0, 8, UI_ACTIVE, msg_shop);
-    text_row(8, 0, 4, UI_TEXT, msg_bank);
-    text_right(12, 0, 8, UI_TEXT, current->bank);
+    i = text_balance(balance, current->bank) - balance;
+    if (i <= 12) text_row(0, 0, 7, UI_ACTIVE, msg_shop);
+    if (i <= 9) text_row(7, 0, 3, UI_TEXT, msg_bank);
+    else if (i > 12 && i <= 17) text_row(0, 0, 3, UI_TEXT, msg_bank);
+    text_row(20u - i, 0, i, UI_TEXT, balance);
     draw_greeting();
     for (i = 0; i < current->offer_count; ++i) {
         id = current->offers[i].id;
@@ -153,8 +172,7 @@ uint8_t shop_frame(uint8_t key) BANKED {
         }
         id = shop_choice < current->offer_count ? current->offers[shop_choice].id : NO_ITEM;
         audio_effect(SFX_DENIED, 0);
-        denied = (id == NO_ITEM ? current->bank < rules_reroll_price(current)
-            : !current->offers[shop_choice].sold && current->bank < rules_price(current, id)) ? 1 : 2;
+        denied = (id == NO_ITEM ? rules_can_reroll(current) : rules_can_stock(current, shop_choice)) ? 1 : 2;
         description();
     }
     if (++greeting_age >= 220) {

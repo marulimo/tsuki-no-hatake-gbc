@@ -10,6 +10,9 @@
 #define OFFER_MAX 5
 #define NO_CELL 255
 #define NO_ITEM 255
+// A shop can fund fewer than 2100000000 rerolls (tools/rules_cases.js).
+// Also guard injected or legacy balances at the last representable quote.
+#define REROLL_MAX 2147483646UL
 
 typedef enum { DAY, SHOP, WON, OVER } Phase;
 
@@ -50,11 +53,14 @@ typedef struct {
 
 void rules_new(Run *run, uint32_t seed, bool hard, bool first) BANKED;
 void rules_start_day(Run *run) BANKED;
+void rules_retry(Run *run, const Run *morning) BANKED;
 bool rules_apply(Run *run, uint8_t op, Harvest *event) BANKED;
 uint32_t rules_goal(const Run *run) BANKED;
 uint16_t rules_price(const Run *run, uint8_t id) BANKED;
 uint32_t rules_reroll_price(const Run *run) BANKED;
 bool rules_can_buy(const Run *run, uint8_t at) BANKED;
+bool rules_can_stock(const Run *run, uint8_t at) BANKED;
+uint8_t rules_group_max(const Run *run, uint8_t group) BANKED;
 bool rules_can_reroll(const Run *run) BANKED;
 uint8_t rules_neighbors(uint8_t side, uint8_t cell, bool diag, uint8_t *out) BANKED;
 

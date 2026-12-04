@@ -1,7 +1,7 @@
 // Generate deterministic replay cases and per-operation oracles from the Web rules.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const story = path.join(__dirname, 'oracle');
+const story = process.env.WEB_SRC ? path.resolve(process.env.WEB_SRC, 'story') : path.join(__dirname, 'oracle');
 const R = require(path.join(story, 'rules5.js'));
 const {policies, shop} = require(path.join(story, 'sim5.js'));
 const fs = require('node:fs');
@@ -11,7 +11,7 @@ const output = process.argv[2];
 const balancesFile = process.argv[3];
 const coverage = new Set();
 const cases = [];
-let target, ops;
+let target, ops, webOps;
 const originalApply = R.apply;
 
 for (const [key, opcode] of Object.entries({
@@ -24,6 +24,7 @@ for (const [key, opcode] of Object.entries({
     const result = original(run, arg);
     if (result && run === target) {
       ops.push(opcode(arg));
+      webOps.push(opcode(arg));
       if (id && activeCoverage) activeCoverage.add(id);
     }
     return result;
@@ -34,12 +35,14 @@ let activeCoverage;
 function start(seed, opts = {}) {
   target = R.newRun(seed, opts);
   ops = [];
+  webOps = [];
   return target;
 }
 
 function apply(op) {
-  if (originalApply(target, op)) ops.push(op);
-  else throw Error('Invalid generated operation ' + op);
+  assert(originalApply(target, op), 'Invalid generated operation ' + op);
+  ops.push(op);
+  webOps.push(op);
 }
 
 function save(name, until = ops.length) {
@@ -52,7 +55,17 @@ function failed(run, tries) {
 
 function retry(run, tries) {
   tries.set(run.day, (tries.get(run.day) || 0) + 1);
-  apply(OP.HELP);
+  webOps = retryOps(webOps);
+  Object.assign(run, R.replay(run.seed, webOps, {hard: run.hard, first: run.first}));
+  ops.push(OP.HELP);
+}
+
+// Web game.js replays everything up to dawn, retaining prior retries only.
+function retryOps(log) {
+  const dawn = log.lastIndexOf(OP.LEAVE) + 1;
+  let at = dawn;
+  while (log[at] === OP.HELP) at++;
+  return log.slice(0, at).concat(OP.HELP);
 }
 
 // sim5ura.js uses this greedy step and the same pre-8 shop routine.
@@ -171,13 +184,20 @@ for (let i = 1; longWins < 5 && i <= 240; i++) {
 assert.equal(longWins, 5, '100-day mode replays through day 30');
 for (let i = 1; i <= 10; i++) {
   const run = start(0xACE10000 + i, {first: true});
-  for (let tries = 0; tries < 5; tries++) {
+  const tries = new Map();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (const at of [5, 5, 10]) assert(R.tap(run, at));
+    assert.equal(run.total, 380);
+    assert.equal(run.bank, 5);
     while (run.phase === 'day') {
       const at = run.s.need.findIndex((need, cell) => need - run.s.fill[cell] > 1);
       assert(at >= 0 && R.tap(run, at));
     }
     assert.equal(run.phase, 'over');
-    apply(OP.HELP);
+    retry(run, tries);
+    assert.equal(run.total, 0);
+    assert.equal(run.bank, 0);
+    assert.equal(run.s.tank, 15 + Math.min(3 * (attempt + 1), 9));
   }
   save('loss-retry');
 }
@@ -199,10 +219,19 @@ const stats = {};
 let rerolls = 0;
 let maxBank = 0;
 for (const item of cases) {
-  const run = R.newRun(item.seed, item);
+  let run = R.newRun(item.seed, item);
+  let log = [];
   const rows = [snap(run, true)];
   for (const op of item.ops) {
-    assert(originalApply(run, op), 'replay failed in ' + item.name);
+    if (op === OP.HELP) {
+      assert.equal(run.phase, 'over');
+      log = retryOps(log);
+      run = R.replay(item.seed, log, item);
+      assert(run, 'Web retry failed in ' + item.name);
+    } else {
+      assert(originalApply(run, op), 'replay failed in ' + item.name);
+      log.push(op);
+    }
     if (op === OP.REROLL) rerolls++;
     rows.push(snap(run, true));
     maxBank = Math.max(maxBank, run.bank);
@@ -236,3 +265,43 @@ if (balancesFile) {
 console.log('Web cases: ' + Object.entries(stats).map(([k,v]) => k + '=' + v).join(', '));
 console.log('Shop: ' + coverage.size + '/' + R.ITEM_IDS.length + ' item types bought; ' + rerolls + ' rerolls');
 console.log('Maximum oracle bank: ' + maxBank);
+
+// A day ends at the first goal crossing. Its final harvest can add at most
+// 5 dots per cell, tripled by gold + lens, and doubled for four corners only
+// once crow is available. Basket and cart multiply by at most 2 and 3.
+let maxScore = 0;
+for (let day = 1; day <= R.CFG.uraDays; day++) {
+  const n = R.sideOf(day) ** 2;
+  const maxDots = Math.max(...R.CFG.needOf) * (2 + R.ITEMS.lens.max) *
+    (n + (day > R.CFG.days ? 4 * R.ITEMS.crow.max : 0));
+  const maxBonus = (1 + R.ITEMS.basket.max / 2) * (day > R.CFG.days ? 1 + R.ITEMS.cart.max : 1);
+  maxScore += R.goalOf({day, hard: true}) + R.CFG.pt * maxDots * n * maxBonus;
+}
+assert.equal(maxScore, 942089250);
+assert(maxScore < 2 ** 32);
+console.log('PASS hard + hundred days score upper bound: ' + maxScore);
+
+// Before the winning harvest, earnings are at most 1/5 of the score:
+// a single crop earns at most 2, and n >= 2 earns at most 4*n-3
+// against at least 10*n*n points. The final harvest and tank are separate.
+// Ignore all spending, give every shop the maximum jar interest (including
+// the shop after day 7), and bound binary64 rounding upward. Once an integer
+// is representable, adding a positive integer delta advances it by at most
+// 2*delta, so double daily earnings if they could go beyond 2^53.
+const tank = R.tankStart({up: {tank: R.ITEMS.tank.max, silo: R.ITEMS.silo.max}, help: R.CFG.helpMax});
+let bankBound = 0n;
+for (let day = 1; day < R.CFG.uraDays; day++) {
+  const n = R.sideOf(day) ** 2;
+  const income = BigInt(Math.ceil(R.goalOf({day, hard: true}) / 5) + n * (2 + R.ITEMS.stone.max) + tank);
+  bankBound += bankBound + income > 2n ** 53n ? income * 2n : income;
+  // 1.400000000000002 covers rounding the interest and the final sum;
+  // the jar's minimum is 2.
+  bankBound = (bankBound * 1400000000000002n + 999999999999999n) / 1000000000000000n + 2n;
+}
+assert(bankBound < 2n ** 62n);
+// Below 2^62, binary64 subtraction rounds by at most 256. Charge the
+// entire series 3,5,... with that discount at each step to bound the count.
+const n = 2100000000n;
+assert(n * (n + 2n - 256n) > bankBound);
+assert(2n * n + 3n < 2n ** 32n);
+console.log('PASS funded rerolls in one shop: fewer than ' + n + '; bank upper bound ' + bankBound);
