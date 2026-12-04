@@ -9,12 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ROM = ROOT / "build" / "tsuki-no-hatake.gbc"
 
 
-def build(*, rules_test=False):
+def build(*, rules_test=False, field_day=None):
     if rules_test:
         output = ROOT / "build" / "rules-test" / "rules-test.gbc"
         sources = ["src/bank.c", "src/rules.c", "src/gen/rule_tables.c", "src/rules_test.c"]
     else:
-        output = ROM
+        output = ROM if field_day is None else ROM.parent / f"field-test-{field_day}" / "field-test.gbc"
         sources = sorted(
             p.relative_to(ROOT).as_posix()
             for directory in ("src", "src/gen")
@@ -36,6 +36,8 @@ def build(*, rules_test=False):
     try:
         objects = []
         flags = ["-DRULES_TEST"] if rules_test else []
+        if field_day is not None:
+            flags += ["-DFIELD_TEST", f"-DTEST_DAY={field_day}"]
         for source in sources:
             obj = (relative_scratch / Path(source).with_suffix(".o").name).as_posix()
             subprocess.run(

@@ -1,56 +1,100 @@
-"""Capture the five stage-one field views from the release ROM."""
+"""Capture the acceptance 6 screens from the release cartridge."""
 from build_rom import ROOT, ROM
-from emulator import emulator, read, symbols, tap, tick_until
+from emulator import emulator, read, tick_until
+from play_through import Game, HOWTO, RECORDS, SCENE, SEED, lose, plan
 
 OUT = ROOT / "evidence" / "shots"
+
+NAMES = {
+    "title": "06-title",
+    "op-fall": "07-opening-fall",
+    "op-seed": "08-opening-seed",
+    "intro": "09-intro",
+    "robot": "10-robot",
+    "scene-day6": "11-day6",
+    "shop": "12-shop",
+    "over": "13-over",
+    "ending": "14-ending",
+    "credits": "15-credits",
+    "help": "16-how-to",
+    "records": "17-records",
+    "ship": "18-ship",
+    "recap": "19-recap",
+    "title-unlocked": "20-title-unlocked",
+    "day1-guide": "21-day1-guide",
+    "shop-stock": "22-shop-stock",
+    "day7-ripe": "24-4x4-ripe",
+    "field-5x5": "04-5x5-field",
+    "field-6x6": "05-6x6-field",
+}
+
+
+def field_views(game, frames):
+    game.first_field()
+    boy = game.boy
+    game.field_key(5)
+    game.field_key(5, rest=25)
+    game.finish_animation()
+    game.field_key(10, rest=0)
+    tick_until(boy, lambda: game.value("field_anim_stage") == 2, frames=45, render=True)
+    tick_until(boy, lambda: game.value("field_anim_stage") == 1, frames=45, render=True)
+    boy.tick(1)
+    frames["02-4x4-chain"] = boy.screen.image.copy()
+    tick_until(boy, lambda: game.value("field_anim_stage") == 2, frames=45, render=True)
+    tick_until(boy, lambda: game.value("field_anim_stage") == 1, frames=45, render=True)
+    boy.tick(2)
+    frames["23-4x4-chain-four"] = boy.screen.image.copy()
+    game.finish_animation()
+    assert game.get(144, 4) == 380
+    frames["03-4x4-formula"] = boy.screen.image.copy()
+
+    # Two more pours leave precisely the two adjacent, primed cells 5 and 9.
+    game.field_key(5, rest=14)
+    game.field_key(6, rest=32)
+    game.finish_animation()
+    game.press("left")
+    game.press("b")
+    crops = read(boy, game.run, 16 * 4)
+    assert [i for i in range(16) if crops[4 * i + 1] - crops[4 * i + 2] == 1] == [5, 9]
+    frames["01-4x4-primed"] = boy.screen.image.copy()
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    syms = symbols(ROM)
     frames = {}
+
+    def capture(name, frame):
+        if name in NAMES:
+            frames[NAMES[name]] = frame
+
     with emulator(ROM) as boy:
-        boy.tick(90)
-        run = syms["game_run"]
-        stage = syms["field_anim_stage"]
-        tap(boy, "down")
-        tap(boy, "right")
-        tap(boy, "a", rest=8)
-        assert read(boy, run + 4 * 5, 4) == bytes((1, 2, 1, 0))
+        game = Game(boy)
+        game.first_field(capture)
+        game.replay(plan(game.get(SEED, 4), 15), capture)
+        game.press("start")
+        game.press("up")  # title, at the bottom of the pause menu
+        game.press("a", rest=25)
+        for _ in range(4):
+            game.press("down")
+        game.press("a")
+        game.expect(RECORDS)
+        game.capture("records", capture)
 
-        tap(boy, "a", rest=36)
-        tap(boy, "down")
-        tap(boy, "right")
-        tap(boy, "a", rest=0)
-        tick_until(boy, lambda: boy.memory[stage] == 2, frames=45, render=True)
-        boy.tick(1)
-        assert boy.memory[stage] != 0
-        frames["02-4x4-chain"] = boy.screen.image.copy()
+    with emulator(ROM) as boy:
+        field_views(Game(boy), frames)
 
-        tick_until(boy, lambda: boy.memory[stage] == 0, frames=120, render=True)
-        boy.tick(10)
-        assert int.from_bytes(read(boy, run + 36 * 4, 4), "little") == 380
-        frames["03-4x4-formula"] = boy.screen.image.copy()
+    with emulator(ROM) as boy:
+        game = Game(boy)
+        lose(game, capture)
+        game.press("start")
+        game.press("down")
+        game.press("down")
+        game.press("a")
+        game.expect(SCENE, HOWTO)
+        game.capture("help", capture)
+        game.advance_scene(HOWTO, skip=True)
 
-        # Two further pours yield exactly two primed neighbors (cells 5 and 9).
-        tap(boy, "up")
-        tap(boy, "left")
-        tap(boy, "a", rest=14)
-        tap(boy, "right")
-        tap(boy, "a", rest=32)
-        tap(boy, "left")
-        tap(boy, "b")
-        crops = read(boy, run, 16 * 4)
-        assert [i for i in range(16) if crops[4 * i + 1] - crops[4 * i + 2] == 1] == [5, 9]
-        frames["01-4x4-primed"] = boy.screen.image.copy()
-
-        tap(boy, "start", "select", rest=50)
-        assert boy.memory[run + 36 * 4 + 20] == 5
-        frames["04-5x5-field"] = boy.screen.image.copy()
-        tap(boy, "start", "select", rest=50)
-        assert boy.memory[run + 36 * 4 + 20] == 6
-        frames["05-6x6-field"] = boy.screen.image.copy()
-
+    assert len(frames) == len(NAMES) + 4, sorted(frames)
     for name, frame in sorted(frames.items()):
         path = OUT / (name + ".png")
         frame.save(path)

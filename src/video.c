@@ -2,6 +2,14 @@
 #include "video.h"
 #include "gen/font_data.h"
 #include "gen/crop_data.h"
+#include "gen/scene_data.h"
+
+#define UI_BG RGB8(16, 24, 40)
+static const palette_color_t ui_colors[] = {
+    UI_BG, RGB8(61, 79, 107), RGB8(120, 176, 200), RGB8(255, 239, 192),
+    UI_BG, RGB8(53, 82, 114), RGB8(111, 159, 205), RGB8(120, 235, 253),
+    UI_BG, RGB8(45, 54, 73), RGB8(83, 96, 114), RGB8(150, 160, 179)
+};
 
 void video_begin(void) NONBANKED {
     DISPLAY_OFF;
@@ -32,9 +40,63 @@ void video_load_font(bool color) NONBANKED {
     SWITCH_ROM(saved);
 }
 
-void video_copy_crop(uint8_t *out, uint8_t tile_index) NONBANKED {
+void video_copy_crop(uint8_t *out, uint8_t tile_index, bool compact) NONBANKED {
     uint8_t saved = CURRENT_BANK;
     SWITCH_ROM(BANK(crop_data));
-    memcpy(out, crop_tiles[tile_index], sizeof(crop_tiles[0]));
+    if (compact) memcpy(out, crop_compact[tile_index], sizeof(crop_compact[0]));
+    else memcpy(out, crop_wide[tile_index], sizeof(crop_wide[0]));
     SWITCH_ROM(saved);
+}
+
+void video_ui_font(void) NONBANKED {
+    set_bkg_palette(0, 3, ui_colors);
+    video_load_font(true);
+}
+
+void video_panel(void) NONBANKED {
+    video_begin();
+    video_ui_font();
+    fill_bkg_rect(0, 0, SCREEN_COLS, SCREEN_ROWS, 0);
+    VBK_REG = VBK_BANK_1;
+    fill_bkg_rect(0, 0, SCREEN_COLS, SCREEN_ROWS, TEXT_BANK | UI_TEXT);
+    VBK_REG = VBK_BANK_0;
+}
+
+void video_picture(uint8_t id, bool dark) NONBANKED {
+    const Picture *pic = &pictures[id];
+    palette_color_t palette[28], c;
+    uint8_t i, saved = CURRENT_BANK;
+    SWITCH_ROM(pic->bank);
+    if (dark) {
+        for (i = 0; i < 28; ++i) {
+            c = pic->palette[i];
+            palette[i] = RGB((c & 31u) * 5u / 8u,
+                ((c >> 5) & 31u) * 5u / 8u, (c >> 10) * 6u / 8u);
+        }
+        set_bkg_palette(1, 7, palette);
+    } else {
+        set_bkg_palette(1, 7, pic->palette);
+    }
+    set_bkg_data(0, pic->count, pic->data);
+    video_map(0, 0, SCREEN_COLS, pic->rows, pic->map, pic->attrs);
+    SWITCH_ROM(saved);
+}
+
+void video_icon_colors(void) NONBANKED {
+    uint8_t saved = CURRENT_BANK;
+    SWITCH_ROM(BANK(icon_data));
+    set_bkg_palette(3, 5, icon_colors);
+    SWITCH_ROM(saved);
+}
+
+void video_icon(uint8_t id, uint8_t x, uint8_t y, uint8_t first) NONBANKED {
+    uint8_t tiles[4], attrs[4], i, saved = CURRENT_BANK;
+    SWITCH_ROM(BANK(icon_data));
+    set_bkg_data(first, 4, icon_tiles + (uint16_t)id * 64u);
+    for (i = 0; i < 4; ++i) {
+        tiles[i] = first + i;
+        attrs[i] = icon_palettes[id];
+    }
+    SWITCH_ROM(saved);
+    video_map(x, y, 2, 2, tiles, attrs);
 }

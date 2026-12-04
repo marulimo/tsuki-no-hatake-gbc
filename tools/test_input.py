@@ -1,18 +1,12 @@
-"""Acceptance 5. Deliver 20 two-frame A taps, at 12-frame intervals, to the release ROM."""
-from build_rom import ROM
+"""Acceptance 5. Check real input timing without a size switch in the cartridge."""
+from build_rom import ROM, build
 from emulator import emulator, read, symbols, tap, tick_until
+from play_through import FIELD, Game, route
 
 CROPS = 36 * 4
 SIDE = CROPS + 20
 TANK = SIDE + 2
 DAY_TAPS = CROPS + 12
-
-
-def route(at, target, side):
-    y, x = divmod(at, side)
-    ty, tx = divmod(target, side)
-    return (["down" if ty > y else "up"] * abs(ty - y) +
-            ["right" if tx > x else "left"] * abs(tx - x))
 
 
 def tap_visible(boy, run):
@@ -36,8 +30,6 @@ def tap_visible(boy, run):
 
 
 def rapid_taps(boy, run):
-    tap(boy, "start", "select", rest=50)
-    tap(boy, "start", "select", rest=50)
     side = boy.memory[run + SIDE]
     assert side == 6
     initial = boy.memory[run + TANK]
@@ -83,7 +75,6 @@ def rapid_taps(boy, run):
 
 
 def buffered_during_harvest(boy, run, stage):
-    tap(boy, "start", "select", rest=50)
     assert boy.memory[run + SIDE] == 4
     tap(boy, "down")
     tap(boy, "right")
@@ -102,11 +93,17 @@ def buffered_during_harvest(boy, run, stage):
 def main():
     syms = symbols(ROM)
     with emulator(ROM) as boy:
-        boy.tick(90)
+        Game(boy).first_field()
         run = syms["game_run"]
         tap_visible(boy, run)
-        rapid_taps(boy, run)
+    with emulator(ROM) as boy:
+        Game(boy).first_field()
         buffered_during_harvest(boy, run, syms["field_anim_stage"])
+    test_rom = build(field_day=15)
+    with emulator(test_rom) as boy:
+        test_syms = symbols(test_rom)
+        tick_until(boy, lambda: boy.memory[test_syms["screen"]] == FIELD, frames=500)
+        rapid_taps(boy, test_syms["game_run"])
 
 
 if __name__ == "__main__":

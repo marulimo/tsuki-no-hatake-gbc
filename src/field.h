@@ -3,7 +3,7 @@
 #include "rules.h"
 
 void field_enter(Run *run) BANKED;
-// Returns true when the stage-one size chord requests another test field.
-bool field_frame(void) BANKED;
+enum { FIELD_STAY, FIELD_PAUSE, FIELD_FINISHED };
+uint8_t field_frame(void) BANKED;
 
 #endif

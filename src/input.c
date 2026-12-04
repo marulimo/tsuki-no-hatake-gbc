@@ -3,7 +3,6 @@
 
 // One producer (VBlank), one consumer (main); both indices are atomic bytes.
 #define QUEUE_SIZE 64
-#define SIZE_CHORD (J_START | J_SELECT)
 static volatile uint8_t read_at, write_at;
 static volatile uint8_t queue[QUEUE_SIZE];
 static uint8_t held;
@@ -20,10 +19,6 @@ static void input_vblank(void) {
     uint8_t now = joypad(), edge = now & ~held, button;
     held = now;
     ++frame;
-    if ((now & SIZE_CHORD) == SIZE_CHORD && (edge & SIZE_CHORD)) {
-        push(INPUT_RESIZE);
-        edge &= ~SIZE_CHORD;
-    }
     for (button = 1; edge && button; button <<= 1) {
         if (edge & button) push(button);
     }
@@ -56,4 +51,8 @@ uint8_t input_next(void) {
     uint8_t button = input_peek();
     if (button) read_at = (read_at + 1u) & (QUEUE_SIZE - 1u);
     return button;
+}
+
+void input_discard(void) {
+    read_at = write_at;
 }
