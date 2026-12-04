@@ -15,12 +15,12 @@ def symbols(rom):
 
 
 @contextmanager
-def emulator(rom, *, ram_in=None, ram_out=None):
+def emulator(rom, *, ram_in=None, ram_out=None, sound=False):
     # The release ROM and its directory never receive emulator cartridge saves.
     copy = rom.with_name(f"{rom.stem}-{uuid4().hex}.gbc")
     shutil.copyfile(rom, copy)
     try:
-        boy = PyBoy(str(copy), window="null", sound_emulated=False, ram_file=ram_in)
+        boy = PyBoy(str(copy), window="null", sound_emulated=sound, ram_file=ram_in)
         boy.set_emulation_speed(0)
         try:
             yield boy

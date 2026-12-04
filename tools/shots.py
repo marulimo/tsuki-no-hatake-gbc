@@ -24,6 +24,8 @@ NAMES = {
     "day1-guide": "21-day1-guide",
     "shop-stock": "22-shop-stock",
     "day7-ripe": "24-4x4-ripe",
+    "large-chain": "25-large-chain",
+    "day1-clear": "26-goal",
     "field-5x5": "04-5x5-field",
     "field-6x6": "05-6x6-field",
 }

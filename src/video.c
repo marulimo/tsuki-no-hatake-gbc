@@ -48,9 +48,39 @@ void video_copy_crop(uint8_t *out, uint8_t tile_index, bool compact) NONBANKED {
     SWITCH_ROM(saved);
 }
 
+void video_copy_dots(uint8_t *out, uint8_t need, uint8_t fill, bool compact) NONBANKED {
+    static const uint8_t offset[] = { 0, 0, 2, 5, 9, 14 };
+    uint8_t saved = CURRENT_BANK, i, index = offset[need] + (fill < need ? fill : need);
+    SWITCH_ROM(BANK(crop_data));
+    if (compact) {
+        for (i = 0; i < sizeof(dots_compact[0]); ++i) out[32u + i] |= dots_compact[index][i];
+    } else memcpy(out + 96, dots_wide[index], sizeof(dots_wide[0]));
+    SWITCH_ROM(saved);
+}
+
+void video_tall_text(uint8_t x, uint8_t y, uint8_t first, uint8_t palette, const uint8_t *str) NONBANKED {
+    uint8_t data[12 * 32], tiles[24], attrs[24], letters[12], count = 0, at, row, saved = CURRENT_BANK;
+    const uint8_t *glyph;
+    while (count < 12 && str[count]) {
+        letters[count] = str[count];
+        ++count;
+    }
+    SWITCH_ROM(BANK(font_data));
+    for (at = 0; at < count; ++at) {
+        glyph = font_tiles + (uint16_t)letters[at] * 16u;
+        for (row = 0; row < 8; ++row)
+            memset(data + (uint16_t)at * 32u + row * 4u, glyph[row * 2u], 4);
+        tiles[at] = first + at * 2u;
+        tiles[count + at] = tiles[at] + 1u;
+    }
+    SWITCH_ROM(saved);
+    memset(attrs, palette, count * 2u);
+    set_bkg_data(first, count * 2u, data);
+    video_map(x, y, count, 2, tiles, attrs);
+}
+
 void video_ui_font(void) NONBANKED {
     set_bkg_palette(0, 3, ui_colors);
-    video_load_font(true);
 }
 
 void video_panel(void) NONBANKED {

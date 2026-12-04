@@ -65,8 +65,18 @@ def main():
     parser.add_argument("--rules-test", action="store_true")
     args = parser.parse_args()
     if os.environ.get("WEB_SRC"):
-        from gen_rules import generate
-        generate()
+        from gen_rules import generate as rules
+        rules()
+        if not args.rules_test:
+            from gen_audio import generate as audio
+            from gen_crops import generate as crops
+            audio()
+            crops(True)
+            if os.environ.get("MISAKI_BDF"):
+                from gen_scenes import generate as scenes
+                from gen_text import generate as text
+                text(False)
+                scenes(True)
     try:
         build(rules_test=args.rules_test)
     except subprocess.CalledProcessError as error:

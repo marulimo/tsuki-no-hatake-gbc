@@ -2,8 +2,9 @@
 import argparse
 import os
 import shutil
-from collections import Counter
+from collections import Counter, defaultdict
 from functools import cache
+from itertools import combinations
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
@@ -290,6 +291,206 @@ def assign(histograms, count, background=None):
     return palettes, choice, best
 
 
+def representative_tiles(im, count):
+    palette = tuple(dict.fromkeys(quantize(Counter(pixels(im)), count)))
+
+    @cache
+    def representative(color):
+        return min(palette, key=lambda c: distance(color, c))
+
+    return palette, [tuple(map(representative, tile)) for tile in tiles(im)]
+
+
+def pack_scene(palette, source):
+    # Select only from the shared colors. Score omissions in pixels, giving
+    # colors that fill most of a tile extra weight to protect continuous surfaces.
+    indexed = {color: i for i, color in enumerate(palette)}
+    histograms = [Counter(indexed[c] for c in tile) for tile in source]
+    signatures = Counter(tuple(sorted(h.items())) for h in histograms)
+    weights = list(signatures.values())
+    candidates = set()
+    for h in histograms:
+        colors = [i for i, _ in h.most_common(6)]
+        for group in combinations(colors, min(4, len(colors))):
+            candidates.add(tuple(sorted(group)))
+    # Combine the small palettes too, so single-color and two-color tiles
+    # don't use a hardware palette on their own.
+    small = sorted(candidates, key=lambda p: (len(p), p))
+    for i, a in enumerate(small):
+        if len(a) >= 4:
+            break
+        for b in small[i + 1:]:
+            combined = tuple(sorted(set(a) | set(b)))
+            if len(combined) <= 4:
+                candidates.add(combined)
+    candidates = sorted(candidates)
+    costs = []
+    for group in candidates:
+        substitutions = [
+            0 if i in group else 1 + min(distance(c, palette[j]) for j in group) / 12000
+            for i, c in enumerate(palette)
+        ]
+        costs.append([sum(n * (3 if n >= 32 else 1) * substitutions[i] for i, n in h)
+                      for h in signatures])
+
+    def select(current):
+        return min(range(len(candidates)), key=lambda index: sum(
+            n * min(a, b) for n, a, b in zip(weights, current, costs[index])))
+
+    selected = []
+    current = [float("inf")] * len(signatures)
+    for _ in range(7):
+        best = select(current)
+        selected.append(best)
+        current = list(map(min, current, costs[best]))
+    for _ in range(2):
+        for i in range(7):
+            others = selected[:i] + selected[i + 1:]
+            selected[i] = select(list(map(min, *(costs[j] for j in others))))
+
+    choices = {h: min(range(7), key=lambda p: costs[selected[p]][i])
+               for i, h in enumerate(signatures)}
+    groups = [tuple(palette[j] for j in candidates[i]) for i in selected]
+    attrs = [choices[tuple(sorted(h.items()))] for h in histograms]
+    return [g + (g[-1],) * (4 - len(g)) for g in groups], attrs
+
+
+@cache
+def nearest_color(color, palette):
+    return min(range(4), key=lambda i: distance(color, palette[i]))
+
+
+def decode(tile, palette):
+    return [palette[(tile[y * 2] >> x & 1) | ((tile[y * 2 + 1] >> x & 1) << 1)]
+            for y in range(8) for x in range(7, -1, -1)]
+
+
+def fit_scene(colors, source):
+    groups, attrs = pack_scene(colors, source)
+    omissions = Counter((c, groups[j][nearest_color(c, groups[j])])
+                        for tile, j in zip(source, attrs) for c in tile if c not in groups[j])
+    return groups, attrs, omissions
+
+
+def scene_tiles(im, *, keep_accents=True):
+    raw = tiles(im)
+    colors, source = representative_tiles(im, 24)
+    total = im.width * im.height
+    colors = tuple(c for c in colors if any(c in tile for tile in source))
+    fit = fit_scene(colors, source)
+    if sum(fit[2].values()) > .02 * total:
+        initial = colors, source, fit
+        colors, source, fit = refine_colors(raw, colors, source, fit, total, keep_accents)
+        if keep_accents and len(colors) < 16:
+            alternative = refine_colors(raw, *initial, total, False)
+            if len(alternative[0]) > len(colors) and sum(alternative[2][2].values()) <= .02 * total:
+                colors, source, fit = alternative
+    palettes, attrs, _ = fit
+    encoded = [encode(tile, palettes[group], nearest_color) for tile, group in zip(source, attrs)]
+    different = sum(a != b for tile, data, group in zip(source, encoded, attrs)
+                    for a, b in zip(tile, decode(data, palettes[group])))
+    return colors, palettes, attrs, encoded, different
+
+
+def refine_colors(raw, colors, source, fit, total, keep_accents):
+    # Refine the image-wide mapping before encoding. A merge or a promoted
+    # shade applies to every occurrence of a source RGB value in the picture.
+    original = colors
+    mapping = {a: b for tile, ref in zip(raw, source) for a, b in zip(tile, ref)}
+    raw_counts = Counter(c for tile in raw for c in tile)
+    initial_counts = Counter(c for tile in source for c in tile)
+    anchors = {c for c, _ in initial_counts.most_common(2)} if keep_accents else set()
+    # Keep the dominant shade of recognizable accents through the global
+    # reduction: foliage, glass/water, warm props, and light markings.
+    accent_tests = (
+        lambda r, g, b: g >= r + 24 and g >= b + 24,
+        lambda r, g, b: b >= r + 48 and g >= r + 24,
+        lambda r, g, b: r >= g + 32 and r >= b + 56 and r >= 150,
+        lambda r, g, b: min(r, g, b) >= 160,
+    )
+    for is_accent in accent_tests if keep_accents else ():
+        accent = next((c for c, n in initial_counts.most_common() if n >= 24 and is_accent(*c)), None)
+        if accent is not None:
+            anchors.add(accent)
+
+    def merge_cost(a, b):
+        saturation = max(a) - min(a)
+        into_saturation = max(b) - min(b)
+        # Gray shadows in the soil and craters should stay gray even when
+        # many of their tiles also contain a green or blue object.
+        tint = 8 if saturation < 42 and into_saturation > 65 else 1
+        return tint * (1 + distance(a, b) / 1000)
+
+    while sum(fit[2].values()) > .004 * total:
+        omissions = fit[2]
+        freq = Counter(c for tile in source for c in tile)
+        if keep_accents:
+            eligible = {(a, b) for pair in omissions for a, b in (pair, pair[::-1])
+                        if a not in anchors}
+            if not eligible:
+                break
+            a, b = max(eligible, key=lambda pair: (
+                (omissions[pair] + omissions[pair[::-1]]) /
+                merge_cost(*pair) / (1 + freq[pair[0]] / 600), pair))
+        else:
+            a, b = max(omissions, key=lambda pair:
+                       (omissions[pair] + omissions[pair[::-1]]) / (1 + distance(*pair) / 2200))
+            if freq[a] > freq[b]:
+                a, b = b, a
+        mapping = {c: b if d == a else d for c, d in mapping.items()}
+        colors = tuple(c for c in colors if c != a)
+        source = [tuple(b if c == a else c for c in tile) for tile in source]
+        fit = fit_scene(colors, source)
+
+    # Restore finer shades where their occurrences can share a palette. Use
+    # both the initial representatives and RGB555 shades seen in the source.
+    candidates = tuple(dict.fromkeys((*original, *(rgb24(rgb15(c)) for c in raw_counts))))
+    while len(colors) < 16:
+        allowed = defaultdict(set)
+        for tile, group, ref in zip(raw, fit[1], source):
+            if len(set(ref)) > 2:
+                for c in set(tile):
+                    allowed[c].add(group)
+        target = (.02 * total - sum(fit[2].values())) / (16 - len(colors))
+        proposals = {}
+        for c in candidates:
+            if c in colors:
+                continue
+            gains = {d: (distance(d, mapping[d]) - distance(d, c)) * n
+                     for d, n in raw_counts.items()}
+            for group in range(7):
+                moved = frozenset(d for d, gain in gains.items() if gain > 0 and allowed[d] <= {group})
+                if moved:
+                    proposals[c, moved] = sum(gains[d] for d in moved)
+            for d, gain in sorted(gains.items(), key=lambda pair: -pair[1])[:3]:
+                if gain > 0:
+                    proposals[c, frozenset((d,))] = gain
+        def order(pair):
+            pixels = sum(raw_counts[d] for d in pair[1])
+            return pixels > max(5, target), -proposals[pair], pair[0], sorted(pair[1])
+
+        ranked = sorted(proposals, key=order)[:48]
+        # Restore an isolated original shade if the shared approximations
+        # above all use the remaining pixel budget.
+        for d, n in raw_counts.items():
+            c = rgb24(rgb15(d))
+            if n <= max(2, target) and c not in colors and distance(d, c) < distance(d, mapping[d]):
+                ranked.append((c, frozenset((d,))))
+        for c, moved in ranked:
+            new_map = mapping | dict.fromkeys(moved, c)
+            new_colors = tuple(d for d in (*colors, c) if d in set(new_map.values()))
+            if len(new_colors) <= len(colors):
+                continue
+            refined = [tuple(new_map[d] for d in tile) for tile in raw]
+            new_fit = fit_scene(new_colors, refined)
+            if sum(new_fit[2].values()) <= min(.02 * total, sum(fit[2].values()) + max(target * 2, 6)):
+                colors, source, fit, mapping = new_colors, refined, new_fit, new_map
+                break
+        else:
+            break
+    return colors, source, fit
+
+
 def tiles(im):
     return [pixels(im.crop((x, y, x + 8, y + 8)))
             for y in range(0, im.height, 8) for x in range(0, im.width, 8)]
@@ -318,13 +519,14 @@ def write(name, code):
     (OUT / name).write_text(code, encoding="utf-8", newline="\n")
 
 
-def generate(copy):
+def generate(copy, report=False):
     if copy:
         for name in SOURCES:
             dest = ASSETS / (name + ".png")
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(Path(os.environ["WEB_SRC"]) / "img" / (name + ".png"), dest)
     images = pictures()
+    report_only = report and not copy
     header = '#ifndef SCENE_DATA_H\n#define SCENE_DATA_H\n#include <gb/gb.h>\n#include <gb/cgb.h>\n'
     header += "enum { ART_NONE, " + ", ".join("ART_" + n.upper() for n in images) + ", ART_COUNT };\n"
     header += "enum { " + ", ".join("ICON_" + n.upper() for n in ITEMS) + " };\n"
@@ -337,13 +539,21 @@ def generate(copy):
     fixed = '#include "scene_data.h"\n'
     descriptors = ["    { 0 },"]
 
+    over = []
     for index, (name, im) in enumerate(images.items()):
-        source = tiles(im)
-        palettes, attrs, nearest = assign([Counter(tile) for tile in source], 7)
+        # The title has larger areas of the same neutral soil and uses the
+        # unanchored reduction to keep saturated accents out of its shadows.
+        shared, palettes, attrs, encoded, different = scene_tiles(im, keep_accents=name != "title")
+        ratio = different / (im.width * im.height)
+        if report:
+            print(f"{name}: {different}/{im.width * im.height} pixels ({ratio:.2%}), {len(shared)} colors")
+        if ratio > .02:
+            over.append(name)
+        if report_only:
+            continue
         unique = {}
         ids = []
-        for tile, group in zip(source, attrs):
-            bytecode = encode(tile, palettes[group], nearest)
+        for bytecode in encoded:
             ids.append(unique.setdefault(bytecode, len(unique)))
         if len(unique) > 256:
             raise SystemExit(f"{name}: {len(unique)} unique tiles exceeds one VRAM bank")
@@ -364,6 +574,12 @@ def generate(copy):
         if index % 3 == 2 or index == len(images) - 1:
             write(bank + ".c", code)
 
+    if report_only:
+        print(f"Checked {len(images)} scene pictures")
+        if over:
+            raise SystemExit("Over 2%: " + ", ".join(over))
+        return
+
     icons = []
     bg = rgb24(rgb15(DARK))
     for item in ITEMS:
@@ -381,9 +597,13 @@ def generate(copy):
     write("scene_data.h", header)
     write("scene_data.c", fixed + "const Picture pictures[ART_COUNT] = {\n" + "\n".join(descriptors) + "\n};\n")
     print(f"Generated {len(images)} scene pictures and {len(icons)} shop icons")
+    if over:
+        raise SystemExit("Over 2%: " + ", ".join(over))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--copy", action="store_true", help="copy the source PNGs from WEB_SRC")
-    generate(parser.parse_args().copy)
+    parser.add_argument("--report", action="store_true", help="report differing pixels for every picture")
+    args = parser.parse_args()
+    generate(args.copy, args.report)

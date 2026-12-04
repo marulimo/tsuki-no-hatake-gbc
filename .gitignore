@@ -2,5 +2,6 @@
 /work/
 __pycache__/
 /evidence/play/
+/evidence/audio/
 *.ram
 *.rtc

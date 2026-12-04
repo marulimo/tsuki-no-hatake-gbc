@@ -1,7 +1,7 @@
 // Generate deterministic replay cases and per-operation oracles from the Web rules.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const story = path.resolve(process.env.WEB_SRC, 'story');
+const story = path.join(__dirname, 'oracle');
 const R = require(path.join(story, 'rules5.js'));
 const {policies, shop} = require(path.join(story, 'sim5.js'));
 const fs = require('node:fs');

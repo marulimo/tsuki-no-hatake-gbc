@@ -1,5 +1,6 @@
 #include <gb/gb.h>
 #include "input.h"
+#include "audio.h"
 
 // One producer (VBlank), one consumer (main); both indices are atomic bytes.
 #define QUEUE_SIZE 64
@@ -22,6 +23,7 @@ static void input_vblank(void) {
     for (button = 1; edge && button; button <<= 1) {
         if (edge & button) push(button);
     }
+    audio_tick();
 }
 
 void input_init(void) {

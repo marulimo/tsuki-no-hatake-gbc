@@ -1,7 +1,7 @@
 // Derive button sequences from the unmodified Web policies and rules.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const dir = path.resolve(process.env.WEB_SRC, 'story');
+const dir = path.join(__dirname, 'oracle');
 const R = require(path.join(dir, 'rules5.js'));
 const {policies, shop} = require(path.join(dir, 'sim5.js'));
 const [seed, last, first = '1'] = process.argv.slice(2).map(Number);

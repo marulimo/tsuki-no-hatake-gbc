@@ -1,5 +1,7 @@
 #pragma bank 255
 
+#include <string.h>
+#include "audio.h"
 #include "shop.h"
 #include "text.h"
 #include "gen/shop_text.h"
@@ -12,6 +14,9 @@ static const uint8_t icons[ITEM_COUNT] = {
     ICON_BEE, ICON_CROW, ICON_CART, ICON_VANE, ICON_LOAM, ICON_NET, ICON_STONE
 };
 static const uint8_t pointer[] = { GL_DIAMOND, 0 };
+static const uint8_t bottle[] = {
+    0,0, 0x18,0x18, 0x18,0x18, 0x3c,0x3c, 0x34,0x34, 0x34,0x34, 0x3c,0x3c, 0,0
+};
 static Run *current;
 uint8_t shop_choice;
 static uint8_t info_page, greeting_row, greeting_age, denied;
@@ -56,15 +61,23 @@ static void description(void) {
 }
 
 static void draw_selection(void) {
-    uint8_t i;
-    for (i = 2; i <= 13; ++i) text_row(0, i, 1, UI_ACTIVE, i == choice_row(shop_choice) ? pointer : 0);
+    text_row(0, choice_row(shop_choice), 1, UI_ACTIVE, pointer);
     description();
 }
 
+static void draw_price(uint8_t y, uint8_t palette, uint32_t price) {
+    uint8_t digits[11], start, tile = 20;
+    text_number(digits, price);
+    start = 20u - strlen((const char *)digits);
+    video_map(start - 1u, y, 1, 1, &tile, &palette);
+    text_row(start, y, 20u - start, palette, digits);
+}
+
 static void draw_shop(void) {
-    uint8_t i, id, y, palette, level, max, line[12], *p;
+    uint8_t i, id, y, palette, level, max, line[12], goal[11], *p;
     video_panel();
     video_icon_colors();
+    set_bkg_data(20, 1, bottle);
     text_row(0, 0, 8, UI_ACTIVE, msg_shop);
     text_row(8, 0, 4, UI_TEXT, msg_bank);
     text_right(12, 0, 8, UI_TEXT, current->bank);
@@ -74,24 +87,33 @@ static void draw_shop(void) {
         y = offer_row(i);
         palette = rules_can_buy(current, i) ? UI_TEXT : UI_DIM;
         video_icon(icons[id], 1, y, i * 4u);
-        text_row(4, y, 16, palette, item_names[id]);
+        text_row(3, y, 17, palette, item_names[id]);
         level = id == ITEM_RAIN ? current->rain : current->up[id];
         max = item_rules[id].max + (id == ITEM_RAIN ? current->up[ITEM_VANE] : 0);
         if (current->offers[i].sold || level >= max) {
-            text_row(4, y + 1u, 8, UI_DIM, msg_sold);
-        }
-        if (max > 1) {
+            text_row(3, y + 1u, 8, UI_DIM, msg_sold);
+        } else if (max > 1) {
             p = text_number(text_glyph(text_append(line, msg_level), GL_SPACE), level);
             text_number(text_glyph(p, GL_SLASH), max);
-            text_row(current->offers[i].sold || level >= max ? 10 : 4, y + 1u, 8, palette, line);
+            text_row(3, y + 1u, 8, palette, line);
         }
         if (!current->offers[i].sold && level < max)
-            text_right(14, y + 1u, 5, palette, rules_price(current, id));
+            draw_price(y, palette, rules_price(current, id));
     }
     palette = can_mix() ? UI_TEXT : UI_DIM;
-    text_row(1, 12, 13, palette, msg_reroll);
-    text_right(14, 12, 5, palette, rules_reroll_price(current));
-    text_row(1, 13, 18, UI_TEXT, msg_next_day);
+    text_row(3, 12, 16, palette, msg_reroll);
+    draw_price(12, palette, rules_reroll_price(current));
+    text_row(3, 13, 5, UI_TEXT, msg_next_day);
+    i = 20u - (text_number(goal, (current->hard ? hard_goal : normal_goal)[current->day + 1u]) - goal);
+    p = text_number(line, current->day + 1u);
+    y = i - 8u - (p - line);
+    if (y >= 2) {
+        text_append(p, msg_day);
+        if (y == 2) p[2] = 0;
+    }
+    y = y > 3 ? 9 : 8;
+    text_row(y, 13, i - y, UI_TEXT, line);
+    text_row(i, 13, 20u - i, UI_ACTIVE, goal);
     draw_selection();
     video_end(false);
 }
@@ -106,6 +128,8 @@ uint8_t shop_frame(uint8_t key) BANKED {
     Harvest event;
     uint8_t max = current->offer_count + 1u, day, id;
     if (key == J_UP || key == J_DOWN) {
+        audio_effect(SFX_CURSOR, 0);
+        text_row(0, choice_row(shop_choice), 1, UI_ACTIVE, 0);
         shop_choice = key == J_DOWN ? (shop_choice == max ? 0 : shop_choice + 1u)
             : (shop_choice ? shop_choice - 1u : max);
         info_page = denied = 0;
@@ -121,12 +145,14 @@ uint8_t shop_frame(uint8_t key) BANKED {
     } else if (key == J_A) {
         if (shop_choice == max) return SHOP_NEXT;
         if (rules_apply(current, shop_choice == current->offer_count ? OP_REROLL : OP_BUY + shop_choice, &event)) {
+            audio_effect(SFX_BUY, 0);
             if (shop_choice >= current->offer_count) shop_choice = current->offer_count;
             info_page = denied = 0;
             draw_shop();
             return SHOP_CHANGED;
         }
         id = shop_choice < current->offer_count ? current->offers[shop_choice].id : NO_ITEM;
+        audio_effect(SFX_DENIED, 0);
         denied = (id == NO_ITEM ? current->bank < rules_reroll_price(current)
             : !current->offers[shop_choice].sold && current->bank < rules_price(current, id)) ? 1 : 2;
         description();

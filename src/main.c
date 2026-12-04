@@ -1,5 +1,6 @@
 #include <gb/cgb.h>
 #include <string.h>
+#include "audio.h"
 #include "field.h"
 #include "input.h"
 #include "scene.h"
@@ -32,6 +33,7 @@ static void test_field(void) {
     }
     field_enter(&game_run);
     screen = FIELD;
+    audio_music(MUSIC_FIELD);
 }
 #endif
 
@@ -42,6 +44,7 @@ static void checkpoint(void) {
 }
 
 static void show_title(void) {
+    audio_music(MUSIC_TITLE);
     screen = TITLE;
     menu_count = 0;
     menu[menu_count++] = MENU_START;
@@ -80,15 +83,20 @@ static void open_scene(Scene scene) {
     input_discard();
     story = scene;
     screen = SCENE;
+    if (scene == SC_OVER || scene == SC_OVER_LONG) audio_music(MUSIC_OFF);
+    else if (scene == SC_ENDING || scene == SC_SHIP || scene == SC_CREDITS) audio_music(MUSIC_ENDING);
+    else audio_music(MUSIC_STORY);
     scene_enter(scene, game_run.day);
 }
 
 static void show_field(void) {
     screen = FIELD;
     field_enter(&game_run);
+    audio_music(MUSIC_FIELD);
 }
 
 static void show_shop(bool returning) {
+    audio_music(MUSIC_FIELD);
     screen = STORE;
     shop_enter(&game_run, returning);
 }
@@ -224,7 +232,12 @@ static void menu_press(void) {
         case MENU_CONTINUE: resume(); break;
         case MENU_RECORDS: screen = RECORDS; ui_records(&storage); break;
         case MENU_HOWTO: start_help(); break;
-        case MENU_SOUND: storage.muted ^= 1u; save_write(); show_title(); break;
+        case MENU_SOUND:
+            storage.muted ^= 1u;
+            audio_mute(storage.muted);
+            save_write();
+            show_title();
+            break;
         case MENU_RESUME:
             if (paused_from == STORE) show_shop(true);
             else show_field();
@@ -249,6 +262,7 @@ static void menu_press(void) {
 
 static void menu_frame(uint8_t key) {
     if (key == J_UP || key == J_DOWN) {
+        if (screen != LOSS) audio_effect(SFX_CURSOR, 0);
         selected = key == J_DOWN ? (selected + 1u) % menu_count
             : (selected ? selected - 1u : menu_count - 1u);
         if (screen == TITLE) show_title();
@@ -345,8 +359,10 @@ void main(void) {
     }
 
     cpu_fast();
-    NR52_REG = 0;
+    video_begin();
+    video_load_font(true);
     save_load();
+    audio_init(storage.muted);
     input_init();
 #ifdef FIELD_TEST
     test_field();

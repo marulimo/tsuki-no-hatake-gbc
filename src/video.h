@@ -15,6 +15,8 @@ void video_map(uint8_t x, uint8_t y, uint8_t width, uint8_t height,
                const uint8_t *tiles, const uint8_t *attributes) NONBANKED;
 void video_load_font(bool color) NONBANKED;
 void video_copy_crop(uint8_t *out, uint8_t tile_index, bool compact) NONBANKED;
+void video_copy_dots(uint8_t *out, uint8_t need, uint8_t fill, bool compact) NONBANKED;
+void video_tall_text(uint8_t x, uint8_t y, uint8_t first, uint8_t palette, const uint8_t *str) NONBANKED;
 void video_picture(uint8_t id, bool dark) NONBANKED;
 void video_ui_font(void) NONBANKED;
 void video_panel(void) NONBANKED;

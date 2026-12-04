@@ -1,6 +1,7 @@
 #pragma bank 255
 
 #include "scene.h"
+#include "audio.h"
 #include "text.h"
 #include "gen/scene_data.h"
 
@@ -36,21 +37,24 @@ static void draw_art(void) {
     }
 }
 
-static void draw_page(void) {
+static void draw_page(bool first) {
     const Story *story = &stories[scene_id];
     const ScenePage *page = &story->pages[scene_page];
     uint8_t i;
+    const uint8_t *speaker = page->speaker;
+    bool picture_changes = first || (page->art[0] && page->art[0] != scene_art &&
+        scene_id != SC_OVER && scene_id != SC_OVER_LONG);
     scene_age = phase = 0;
-    video_begin();
-    draw_art();
-    for (i = 11; i < 18; ++i) text_row(0, i, 20, UI_TEXT, 0);
-    text_row(1, 11, 18, UI_TEXT, page->speaker);
+    if (picture_changes) {
+        video_begin();
+        draw_art();
+    }
+    if (first) for (i = 11; i < 18; ++i) text_row(0, i, 20, UI_TEXT, 0);
+    if (scene_id == SC_OPENING && !scene_page) speaker = msg_skip_scene;
+    text_row(1, 11, 18, UI_TEXT, speaker);
     for (i = 0; i < 3; ++i) text_row(1, 12u + i * 2u, 18, UI_TEXT, page->lines[i]);
-    if (scene_page < story->count - 1u) text_row(18, 17, 1, UI_TEXT, arrow);
-    text_row(1, 17, 7, UI_TEXT, msg_fwd);
-    if (scene_id == SC_HOWTO) text_row(10, 17, 8, UI_TEXT, msg_back);
-    else text_row(8, 17, 10, UI_TEXT, msg_skip_scene);
-    video_end(false);
+    text_row(18, 17, 1, UI_TEXT, arrow);
+    if (picture_changes) video_end(false);
 }
 
 void scene_enter(Scene next, uint8_t day) BANKED {
@@ -59,16 +63,17 @@ void scene_enter(Scene next, uint8_t day) BANKED {
     scene_page = scene_art = 0;
     video_begin();
     video_ui_font();
-    draw_page();
+    draw_page(true);
 }
 
 bool scene_frame(uint8_t key) BANKED {
     const ScenePage *page = &stories[scene_id].pages[scene_page];
     if (key == J_START || (key == J_B && scene_id == SC_HOWTO)) return true;
     if (key == J_A) {
+        if (scene_id != SC_OVER && scene_id != SC_OVER_LONG) audio_effect(SFX_PAGE, 0);
         if (scene_page + 1u >= stories[scene_id].count) return true;
         ++scene_page;
-        draw_page();
+        draw_page(false);
     } else if (phase < 2 && page->art[phase + 1u] && ++scene_age == 27) {
         scene_age = 0;
         ++phase;

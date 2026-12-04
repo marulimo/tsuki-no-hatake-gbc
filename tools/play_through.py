@@ -1,7 +1,6 @@
 """Acceptance 4: drive the release cartridge through all seven days and a reboot."""
 from io import BytesIO
 import json
-import os
 import subprocess
 
 from build_rom import ROOT, ROM
@@ -26,8 +25,6 @@ def route(at, target, side):
 
 
 def plan(seed, end_day):
-    if not os.environ.get("WEB_SRC"):
-        raise SystemExit("Set WEB_SRC to the Web source directory")
     return json.loads(subprocess.check_output(
         ["node", "tools/play_plan.js", str(seed), str(end_day)], cwd=ROOT
     ))
@@ -38,7 +35,6 @@ class Game:
         self.boy = boy
         self.syms = symbols(rom)
         self.run = self.syms["game_run"]
-        self.at = 0
         boy.tick(90)
         self.wait(TITLE)
 
@@ -82,9 +78,8 @@ class Game:
         self.ready()
 
     def field_key(self, at, *, rest=7):
-        for key in route(self.at, at, self.get(SIDE)):
+        for key in route(self.value("field_cursor"), at, self.get(SIDE)):
             self.press(key, rest=3)
-        self.at = at
         self.press("a", rest=rest)
 
     def finish_animation(self):
@@ -146,7 +141,7 @@ class Game:
 
     def replay(self, operations, capture=None, *, report=False):
         buys = pours = 0
-        ripe_captured = False
+        ripe_captured = big_captured = False
         for index, row in enumerate(operations):
             op, day, phase, best, score, next_day, next_phase, next_best, next_score, tank = row
             if phase == DAY_PHASE:
@@ -161,6 +156,9 @@ class Game:
                 tick_until(self.boy, lambda: self.get(OPS, 4) == ops + 1, frames=90, render=True)
                 self.boy.tick(8)
                 self.finish_animation()
+                if capture and not big_captured and next_phase == DAY_PHASE and next_best >= 5 and next_best > best:
+                    self.capture("large-chain", capture)
+                    big_captured = True
                 if capture and not ripe_captured and day == 7 and next_phase == DAY_PHASE:
                     crops = read(self.boy, self.run, 16 * 4)
                     ripe = {kind for kind, need, fill, gold in zip(
@@ -187,7 +185,6 @@ class Game:
                 self.expect(LOSS)
                 self.press("a", rest=25)
                 self.wait(FIELD)
-                self.at = 0
             else:
                 self.expect(SHOP)
                 count = self.get(OFFERS)
@@ -198,7 +195,6 @@ class Game:
                         self.capture(f"scene-day{next_day}", capture)
                         self.advance_scene(DAY2 + next_day - 2)
                     self.wait(FIELD)
-                    self.at = 0
                     if next_day in (8, 15):
                         side = self.get(SIDE)
                         assert side == (5 if next_day == 8 else 6)
@@ -241,6 +237,9 @@ class Game:
 def lose(game, capture=None):
     game.first_field()
     initial = game.get(TANK)
+    for at in (5, 5, 10):
+        game.field_key(at)
+        game.finish_animation()
     while game.get(PHASE) == DAY_PHASE:
         crops = read(game.boy, game.run, 16 * 4)
         target = next(i for i in range(16) if crops[i * 4 + 1] - crops[i * 4 + 2] > 1)

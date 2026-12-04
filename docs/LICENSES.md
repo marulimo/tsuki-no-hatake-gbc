@@ -4,7 +4,7 @@
 
 美咲ゴシック 8×8（美咲フォント 2021-05-05版）。Copyright(C) 2002-2021 Num Kadoma。
 
-配布元は [littlelimit.net](https://littlelimit.net/)。
+配布元は [美咲フォントの X11 BDF 配布ページ](https://littlelimit.net/misaki.htm)。
 配布物中の `misaki_gothic.bdf` を環境変数 `MISAKI_BDF` で指定し、
 `python tools/gen_text.py` を実行すると ROM に使うタイルが生成される。
 
@@ -23,4 +23,5 @@
 
 GBDK-2020 4.6.0 を使用。GBDK ライブラリの GPLv2 リンク例外と、
 ツールごとのライセンスは配布物の `licenses/` に記載されている。
-[GBDK-2020 配布元](https://github.com/gbdk-2020/gbdk-2020)
+リンク例外の原文は配布物の `licenses/LICENSE_GPLV2_LE`。
+[GBDK-2020 配布元](https://github.com/gbdk-2020/gbdk-2020/releases)

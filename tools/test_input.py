@@ -1,7 +1,7 @@
 """Acceptance 5. Check real input timing without a size switch in the cartridge."""
 from build_rom import ROM, build
 from emulator import emulator, read, symbols, tap, tick_until
-from play_through import FIELD, Game, route
+from play_through import BEST, FIELD, INTRO, OPENING, PHASE, ROBOT, SCENE, SEED, SHOP, TITLE, Game, plan, route
 
 CROPS = 36 * 4
 SIDE = CROPS + 20
@@ -9,24 +9,69 @@ TANK = SIDE + 2
 DAY_TAPS = CROPS + 12
 
 
-def tap_visible(boy, run):
-    tap(boy, "down")
-    tap(boy, "right")
-    # The initial lettuce at cell 5 has its two round indicators in these tiles.
-    start = 0x9000 + (5 * 9 + 6) * 16
-    before = bytes(boy.memory[0, start:start + 3 * 16])
-    boy.button_press("a")
+def visible_press(game, key, label, area, changed, limit, *, render_limit=60):
+    boy = game.boy
+    before = boy.screen.image.crop(area).tobytes()
+    boy.button_press(key)
     visible = None
-    for frame in range(1, 4):
+    for frame in range(1, render_limit + 1):
         if frame == 3:
-            boy.button_release("a")
+            boy.button_release(key)
         boy.tick(1)
-        after = bytes(boy.memory[0, start:start + 3 * 16])
-        if after != before and visible is None:
+        if (visible is None and changed() and boy.memory[0xff40] & 0x80
+                and boy.screen.image.crop(area).tobytes() != before):
             visible = frame
-    assert visible is not None, "Single pour did not update the indicator within 3 frames"
-    tick_until(boy, lambda: boy.memory[run + 5 * 4 + 2] == 1, frames=4)
-    print(f"PASS single-tap indicator: changed after {visible} frame(s)")
+        if visible and frame >= 3:
+            break
+    limit = limit() if callable(limit) else limit
+    print(f"{label}: {key.upper()} -> {visible} frame(s)"
+          + (f" (limit {limit})" if limit is not None else ""))
+    assert visible and (limit is None or visible <= limit), (label, visible)
+    game.ready()
+
+
+def tutorial_timing(game):
+    boy = game.boy
+    game.expect(TITLE)
+    visible_press(game, "a", "Title to opening", (0, 88, 160, 144),
+                  lambda: game.value("screen") == SCENE, None)
+    for scene in (OPENING, INTRO):
+        game.expect(SCENE, scene)
+        while game.value("screen") == SCENE and game.value("scene_id") == scene:
+            page = game.value("scene_page")
+            visible_press(game, "a", f"Scene {scene} page {page + 1}", (0, 88, 160, 144),
+                          lambda: game.value("screen") != SCENE or game.value("scene_id") != scene
+                          or game.value("scene_page") != page,
+                          lambda: None if game.value("screen") == FIELD else 6)
+    game.expect(FIELD)
+    assert game.value("field_cursor") == 5
+    tap(boy, "left")
+    visible_press(game, "a", "Wrong tutorial cell", (0, 128, 160, 136),
+                  lambda: game.get(DAY_TAPS, 4) == 0, None)
+    assert game.get(DAY_TAPS, 4) == 0
+    visible_press(game, "right", "Cursor to tutorial cell", (23, 23, 49, 49),
+                  lambda: game.value("field_cursor") == 5, None)
+    for i, at in enumerate((5, 5, 10), 1):
+        assert game.value("field_cursor") == at
+        y, x = divmod(at, 4)
+        area = (24 * x + 4, 24 * y + 6, 24 * x + 20, 24 * y + 23)
+        visible_press(game, "a", f"Pour {i} at cell {at}", area,
+                      lambda: game.get(DAY_TAPS, 4) == i, 3)
+        game.finish_animation()
+    assert game.get(BEST) == 4
+    print("PASS tutorial input: cells 5, 5, 10; four-crop chain")
+    for op, *_ in plan(game.get(SEED, 4), 8)[3:]:
+        game.field_key(op)
+        game.finish_animation()
+        if game.get(PHASE):
+            break
+    game.press("a", rest=20)
+    game.advance_scene(ROBOT, skip=True)
+    game.wait(SHOP)
+    for button in ("down", "up"):
+        previous = game.value("shop_choice")
+        visible_press(game, button, "Shop cursor", (0, 16, 8, 112),
+                      lambda: game.value("shop_choice") != previous, 4)
 
 
 def rapid_taps(boy, run):
@@ -76,12 +121,8 @@ def rapid_taps(boy, run):
 
 def buffered_during_harvest(boy, run, stage):
     assert boy.memory[run + SIDE] == 4
-    tap(boy, "down")
-    tap(boy, "right")
     tap(boy, "a")
-    tap(boy, "a", rest=30)
-    tap(boy, "down")
-    tap(boy, "right")
+    tap(boy, "a", rest=40)
     tap(boy, "a", rest=0)
     tick_until(boy, lambda: boy.memory[stage] != 0, frames=20, render=True)
     tap(boy, "a", rest=40)
@@ -93,9 +134,8 @@ def buffered_during_harvest(boy, run, stage):
 def main():
     syms = symbols(ROM)
     with emulator(ROM) as boy:
-        Game(boy).first_field()
         run = syms["game_run"]
-        tap_visible(boy, run)
+        tutorial_timing(Game(boy))
     with emulator(ROM) as boy:
         Game(boy).first_field()
         buffered_during_harvest(boy, run, syms["field_anim_stage"])

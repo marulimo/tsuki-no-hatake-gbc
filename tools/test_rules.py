@@ -1,6 +1,5 @@
 """Compare every Web replay step with the C rules executing on the emulated CPU."""
 import json
-import os
 import struct
 import subprocess
 import sys
@@ -84,8 +83,6 @@ class Mailbox:
 
 
 def main():
-    if not os.environ.get("WEB_SRC"):
-        raise SystemExit("Set WEB_SRC to the Web source directory")
     generated = ROOT / "build" / "rules-test" / "cases.jsonl"
     balance_file = generated.with_name("balances.json")
     generated.parent.mkdir(parents=True, exist_ok=True)
