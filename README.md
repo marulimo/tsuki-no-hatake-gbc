@@ -6,7 +6,7 @@ Get the cartridge ROM from Releases, or build it with GBDK-2020.
 
 ## 月のはたけ ゲームボーイカラー版
 
-月に不時着した主人公が、空気で作物を育てるパズルです。7日間、毎日の目標に挑みます。記録や音の設定はカートリッジに保存されます。クリアすると「むずかしい」と「つきで ひゃくにち」が開きます。
+月に不時着した主人公が、空気で作物を育てるパズルです。7日間、毎日の目標に挑みます。記録や音の設定はカートリッジに保存されます。エンディングでは「青へ、緑より」（演奏と歌 Suno）の録音が流れ、クリアすると「むずかしい」と「つきで ひゃくにち」が開きます。
 
 [ブラウザーで遊べる Web 版](https://maru.limo/games/tsuki-no-hatake/)
 
@@ -34,7 +34,7 @@ GitHub の [Releases](../../releases) から `tsuki-no-hatake.gbc` を入手し�
 
 ### ModRetro Chromatic
 
-このカートリッジの形式はカラー専用、MBC5 + RAM + BATTERY（0x1B）、セーブ RAM 8 KiB、ROM 2 MiB 以下です。書きこみには Codex Cartridge を使います。[ModRetro の公式ガイド](https://support.modretro.com/en_us/chromatic-codex-edition-quickstart-guide-By1iOlcMg) に沿って準備してください。
+このカートリッジの形式はカラー専用、MBC5 + RAM + BATTERY（0x1B）、セーブ RAM 8 KiB、ROM 2 MiB です。書きこみには Codex Cartridge を使います。公式ガイドに沿って準備してください。[ModRetro の公式ガイド](https://support.modretro.com/en_us/chromatic-codex-edition-quickstart-guide-By1iOlcMg)
 
 1. Chromatic Firmware Updater を使い、USB 接続した Chromatic 本体のファームウェアを更新します。
 2. Updater で `Ctrl+I`（macOS は `Cmd+I`）を押し、Codex Edition のアクティベーションコードを入力して開発者モードを有効にします。
@@ -42,7 +42,7 @@ GitHub の [Releases](../../releases) から `tsuki-no-hatake.gbc` を入手し�
 
 ## ビルド
 
-[GBDK-2020 4.6.0](https://github.com/gbdk-2020/gbdk-2020/releases) と Python 3.13 を使います。生成済みの表・タイル・譜面は `src/gen/` にあり、Web 版を持っていなくてもビルドできます。Python のビルドスクリプトは標準ライブラリだけを使い、コンパイルに必要な外部ツールは GBDK のみです。
+GBDK-2020 4.6.0 と Python 3.13 を使います。生成済みの表・タイル・譜面・歌の 4 ビット PCM は `src/gen/` にあり、Web 版を持っていなくてもビルドできます。生成済みデータでビルドするときは Python の標準ライブラリと GBDK があれば足ります。[GBDK-2020 の配布ページ](https://github.com/gbdk-2020/gbdk-2020/releases)
 
 PowerShell の例
 
@@ -52,10 +52,10 @@ python tools/build_rom.py
 python tools/check_rom.py build/tsuki-no-hatake.gbc
 ```
 
-`GBDK_HOME` の既定値は `work/gbdk` です。Web 版の正本から生成し直す場合は Pillow、Node.js、美咲ゴシックの BDF も用意します。BDF は [美咲フォントの X11 BDF 配布ページ](https://littlelimit.net/misaki.htm) から入手し、展開した `misaki_gothic.bdf` を指定します。
+`GBDK_HOME` の既定値は `work/gbdk` です。Web 版の正本から生成し直す場合は Pillow、NumPy、Node.js、PATH 上の ffmpeg、美咲ゴシックの BDF も用意します。配布ファイルを展開し、`misaki_gothic.bdf` を指定します。[美咲フォントの X11 BDF 配布ページ](https://littlelimit.net/misaki.htm)
 
 ```powershell
-python -m pip install Pillow
+python -m pip install Pillow numpy
 $env:MISAKI_BDF = 'path/to/misaki_gothic.bdf'
 $env:WEB_SRC = 'path/to/web'
 python tools/build_rom.py
@@ -64,7 +64,7 @@ Remove-Item Env:WEB_SRC
 
 ## 検査
 
-ルールの照合とボタン操作の再生は、`tools/oracle/` に同梱した Web 版の JavaScript を Node.js で実行します。PyBoy を使う検査には `python -m pip install pyboy Pillow` が必要です。文の検査と色差の計測には `MISAKI_BDF`、譜面の照合には `WEB_SRC` を設定します。
+ルールの照合とボタン操作の再生は、`tools/oracle/` に同梱した Web 版の JavaScript を Node.js で実行します。PyBoy を使う検査には PyBoy と Pillow が必要です。文の検査と色差の計測には `MISAKI_BDF`、譜面と歌の照合には `WEB_SRC` を設定します。歌の検査には NumPy と ffmpeg も使います。
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE = '1'
@@ -77,15 +77,16 @@ python tools/shots.py
 python tools/gen_text.py --check
 python tools/check_public.py
 python tools/test_audio.py
+python tools/test_song.py
 python tools/test_rom_regressions.py
 python tools/gen_scenes.py --report
 python tools/gen_crops.py --preview
 ```
 
-写真は `evidence/shots/` と `evidence/play/`、畑の曲の試聴 WAV は `evidence/audio/` に出力されます。
+写真は `evidence/shots/` と `evidence/play/`、畑の曲とエンディングの歌の WAV は `evidence/audio/` に出力されます。
 
 ## ライセンス
 
 - `src/`（`src/gen/` を除く）と `tools/` のプログラムには [MIT ライセンス](LICENSE) が適用されます。`tools/oracle/` には Web 版と同じルールの写しを収録しており、こちらも MIT です。
-- `assets/`、`data/`、`docs/img/`、`evidence/`、`src/gen/` に含まれる絵・文・曲とその変換物、およびビルドした ROM は、本作を遊ぶため、またはビルドするために再配布できます。別の作品への流用はできません。
+- `assets/`、`data/`、`docs/img/`、`evidence/`、`src/gen/` に含まれる絵・文・曲とその変換物（「青へ、緑より」の 4 ビット PCM を含む）、およびビルドした ROM は、本作を遊ぶため、またはビルドするために再配布できます。別の作品への流用はできません。
 - 書体とツールチェーン固有のライセンスは [使用書体とビルドツール](docs/LICENSES.md) を参照してください。

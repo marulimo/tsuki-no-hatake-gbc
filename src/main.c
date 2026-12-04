@@ -18,25 +18,6 @@ static Scene story;
 static uint8_t menu[7], menu_count, pending, inventory_page, inventory_pages;
 static uint32_t seed_pool = 20261203UL;
 
-#ifdef FIELD_TEST
-#ifndef TEST_DAY
-#define TEST_DAY 1
-#endif
-static void test_field(void) {
-    rules_new(&game_run, TEST_DAY == 1 ? 20261203UL : 7919UL, false, TEST_DAY == 1);
-    if (TEST_DAY != 1) {
-        game_run.day = TEST_DAY;
-        game_run.ura = 1;
-        game_run.up[ITEM_TANK] = 3;
-        game_run.up[ITEM_SILO] = 2;
-        rules_start_day(&game_run);
-    }
-    field_enter(&game_run);
-    screen = FIELD;
-    audio_music(MUSIC_FIELD);
-}
-#endif
-
 static void checkpoint(void) {
     storage.active = game_run;
     storage.has_active = 1;
@@ -84,7 +65,7 @@ static void open_scene(Scene scene) {
     story = scene;
     screen = SCENE;
     if (scene == SC_OVER || scene == SC_OVER_LONG) audio_music(MUSIC_OFF);
-    else if (scene == SC_ENDING || scene == SC_SHIP || scene == SC_CREDITS) audio_music(MUSIC_ENDING);
+    else if (scene == SC_ENDING || scene == SC_SHIP || scene == SC_CREDITS) audio_music(MUSIC_SONG);
     else audio_music(MUSIC_STORY);
     scene_enter(scene, game_run.day);
 }
@@ -382,7 +363,8 @@ void main(void) {
     audio_init(storage.muted);
     input_init();
 #ifdef FIELD_TEST
-    test_field();
+    field_test_init(&game_run);
+    screen = FIELD;
 #else
     open_title();
 #endif

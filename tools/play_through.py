@@ -142,7 +142,7 @@ class Game:
         self.wait(TITLE)
         self.capture("title-unlocked", capture)
 
-    def replay(self, operations, capture=None, *, report=False):
+    def replay(self, operations, capture=None, *, report=False, finish_ending=True):
         buys = pours = 0
         ripe_captured = big_captured = False
         for index, row in enumerate(operations):
@@ -217,6 +217,9 @@ class Game:
             if phase == DAY_PHASE and next_phase != DAY_PHASE:
                 self.capture(f"day{day}-{'loss' if next_phase == OVER_PHASE else 'clear'}", capture)
                 if next_phase == WON_PHASE:
+                    if not finish_ending:
+                        assert index + 1 == len(operations), "Replay must stop at the winning move"
+                        return
                     self.ending(capture)
                 else:
                     self.press("a", rest=25)

@@ -163,7 +163,7 @@
   {"id":"over_long","src":"タンクが空だ。……ここまでか。","kana":"タンクが からだ。 ……ここまでか。","group":"over_long","speaker":"hero","art":"day7"},
   {"id":"credit0","src":"出演／あなた、コロ","kana":"しゅつえん あなた コロ","group":"credits","art":"flight1"},
   {"id":"credit1","src":"ものがたり／Claude Fable、Gemini Neon","kana":"ものがたり クロード フェイブル ジェミニ ネオン","group":"credits","art":"flight1"},
-  {"id":"credit2","src":"絵／GPT-Image、ink studio","kana":"え GPTイメージ インク スタジオ","group":"credits","art":"flight1"},
+  {"id":"credit2","src":"絵／GPT-Image、ink studio\nうた「青へ、緑より」／演奏と歌 Suno","kana":"え GPTイメージ インク スタジオ\nうた 「あおへ、みどりより」\nえんそうと うた SUNO","group":"credits","art":"flight1"},
   {"id":"credit3","src":"畑の曲「畝のあいだ」／作曲 Astra","kana":"はたけの きょく 「うねの あいだ」 さっきょく アストラ","group":"credits","art":"flight2"},
   {"id":"credit4","src":"ルールとプログラム／Claude、Sol","kana":"ルールと プログラム クロード ソル","group":"credits","art":"flight2"},
   {"id":"credit5","src":"書体／美咲ゴシック","kana":"しょたい みさきゴシック","group":"credits","art":"flight2"},

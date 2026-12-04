@@ -186,8 +186,17 @@ def main():
                 sample(writes, "store")
             elif name == "ending":
                 game.expect(SCENE, ENDING)
-                sample(writes, "ending")
+                starts = [len(track) for track in writes.writes]
+                active = []
+                for _ in range(300):
+                    boy.tick(1, render=False, sound=True)
+                    active.append(boy.memory[NR52] & 0xf)
+                assert [len(track) for track in writes.writes] == starts
+                assert set(active) <= {0, 4} and active.count(4) > 270, active
+                print("PASS ending: PCM on CH3 for 300 frames; all three score voices stopped")
         game.replay(plan(game.get(SEED, 4), 7), capture)
+        assert not boy.memory[0xff07] & 4, "PCM timer kept running after returning to the title"
+        print("PASS returning to title early stops the PCM timer")
 
     ram = BytesIO()
     with emulator(ROM, sound=True, ram_out=ram) as boy:

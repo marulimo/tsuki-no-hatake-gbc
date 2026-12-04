@@ -1,5 +1,7 @@
 #include "audio.h"
+#include <gb/isr.h>
 #include "gen/audio_data.h"
+#include "gen/song.h"
 
 typedef struct {
     const uint8_t *start, *next;
@@ -18,9 +20,134 @@ static const uint8_t lengths[] = { 2, 5, 7, 5, 7, 5, 5, 9, 3 };
 static const uint8_t segments[] = { 1, 1, 1, 3, 4, 2, 2, 3, 1 };
 static const uint8_t sweeps[] = { 0, 0, 0, 1, 2, 3, 7, 7, 0 };
 static Music music;
-static bool mute, quiet;
+static bool mute;
 static uint8_t tempo, effect_left, effect_ticks, effect_id, effect_note, effect_rank;
 static uint16_t wave_pitch;
+static uint8_t song_bank;
+static uint8_t song_period;
+static const uint8_t *song_block;
+
+static void song_wave(void) NONBANKED __naked {
+    __asm
+        ld a, (_song_block)
+        ld l, a
+        ld a, (_song_block + 1)
+        ld h, a
+        // Align the copy to TIMA even if VBlank or a short critical section
+        // interrupted the CPU at the overflow. Each TIMA count is 32 dots.
+        ld a, (_song_period)
+        add a, a
+        add a, #12
+        ld c, a
+    1$:
+        ldh a, (0x05)
+        cp c
+        jr c, 1$
+        xor a
+        ldh (0x1a), a
+        // Wave RAM is accessible at its actual addresses only while inactive.
+        ld a, (hl+)
+        ld d, a
+        ldh (0x30), a
+        ld a, (hl+)
+        ldh (0x31), a
+        ld a, (hl+)
+        ldh (0x32), a
+        ld a, (hl+)
+        ldh (0x33), a
+        ld a, (hl+)
+        ldh (0x34), a
+        ld a, (hl+)
+        ldh (0x35), a
+        ld a, (hl+)
+        ldh (0x36), a
+        ld a, (hl+)
+        ldh (0x37), a
+        ld a, (hl+)
+        ldh (0x38), a
+        ld a, (hl+)
+        ldh (0x39), a
+        ld a, (hl+)
+        ldh (0x3a), a
+        ld a, (hl+)
+        ldh (0x3b), a
+        ld a, (hl+)
+        ldh (0x3c), a
+        ld a, (hl+)
+        ldh (0x3d), a
+        ld a, (hl+)
+        ldh (0x3e), a
+        ld a, (hl+)
+        ldh (0x3f), a
+        ld a, #0x80
+        ldh (0x1a), a
+        // Trigger with a 32-dot first period, then use the block's period.
+        ld a, #0xf0
+        ldh (0x1d), a
+        ld a, #0x87
+        .globl _audio_song_trigger
+        _audio_song_trigger = .
+        ldh (0x1e), a
+        ld a, (_song_period)
+        ldh (0x1d), a
+        // The next Timer IRQ reloads TMA automatically. For a sample period
+        // of n dots CH3 needs NR33=256-n/2, and TMA needs 256-n.
+        ld a, d
+        swap a
+        and a, #0x0f
+        add a, a
+        ld d, a
+        ld a, #(256 - SONG_MIN_TICKS / 2)
+        sub d
+        ld (_song_period), a
+        add a, a
+        ldh (0x06), a
+        ret
+    __endasm;
+}
+
+static void song_stop(void) {
+    TAC_REG = 0;
+    IE_REG &= (uint8_t)~TIM_IFLAG;
+    IF_REG &= (uint8_t)~TIM_IFLAG;
+    NR30_REG = 0;
+    ENABLE_OAM_DMA;
+}
+
+static void song_timer(void) NONBANKED __critical __interrupt {
+    uint8_t saved;
+    if (song_bank == SONG_END_BANK && song_block == (const uint8_t *)SONG_END_ADDR) {
+        song_stop();
+        return;
+    }
+    saved = CURRENT_BANK;
+    // The interrupted program's bank tracker is untouched by this temporary mapping.
+    rROMB0 = song_bank;
+    song_wave();
+    rROMB0 = saved;
+    song_block += 16;
+    if (song_block == (const uint8_t *)0x8000) {
+        song_block = (const uint8_t *)0x4000;
+        ++song_bank;
+    }
+}
+ISR_VECTOR(VECTOR_TIMER, song_timer)
+
+static void song_start(void) {
+    NR52_REG = 0x80;
+    NR51_REG = 0x66; // CH3 recording and CH2 page effects on both sides.
+    NR50_REG = 0x44;
+    NR32_REG = 0x20;
+    song_bank = SONG_FIRST_BANK;
+    song_period = SONG_FIRST_PERIOD;
+    song_block = (const uint8_t *)0x4000;
+    DISABLE_OAM_DMA; // These scenes have no sprites. DMA would delay Timer IRQs.
+    TMA_REG = (uint8_t)(2u * SONG_FIRST_PERIOD);
+    TIMA_REG = 255;
+    IF_REG &= (uint8_t)~TIM_IFLAG;
+    IE_REG |= TIM_IFLAG;
+    TAC_REG = 0x06;
+}
 
 static void silence(void) {
     NR52_REG = 0;
@@ -35,6 +162,10 @@ static void power_on(void) {
     NR10_REG = 0;
     NR30_REG = 0;
     for (i = 0; i < sizeof(wave); ++i) ((volatile uint8_t *)0xff30)[i] = wave[i];
+    __asm
+        .globl _audio_base_wave_ready
+        _audio_base_wave_ready = .
+    __endasm;
     NR30_REG = 0x80;
 }
 
@@ -56,7 +187,10 @@ void audio_init(bool muted) {
 void audio_mute(bool muted) {
     CRITICAL {
         mute = muted;
-        if (mute) silence();
+        if (mute) {
+            if (music == MUSIC_SONG) song_stop();
+            silence();
+        } else if (music == MUSIC_SONG) song_start();
         else if (music != MUSIC_OFF) {
             power_on();
             rewind();
@@ -67,18 +201,18 @@ void audio_mute(bool muted) {
 void audio_music(Music next) {
     CRITICAL {
         if (next != MUSIC_STORY && music != next) {
-            if (next == MUSIC_OFF) silence();
-            else {
-                if (!mute) {
-                    silence();
-                    power_on();
-                }
+            if (music == MUSIC_SONG) song_stop();
+            silence();
+            if (next == MUSIC_SONG) {
+                if (!mute) song_start();
+            } else if (next != MUSIC_OFF) {
+                if (!mute) power_on();
                 rewind();
             }
             music = next;
         }
-        quiet = next == MUSIC_STORY;
-        if (!mute && music != MUSIC_OFF) NR50_REG = quiet ? 0x11 : 0x44;
+        if (!mute && music != MUSIC_OFF && music != MUSIC_SONG)
+            NR50_REG = next == MUSIC_STORY ? 0x11 : 0x44;
     }
 }
 
@@ -122,7 +256,7 @@ static void play_note(uint8_t channel, uint16_t pitch) {
     switch (channel) {
         case 0:
             NR11_REG = music == MUSIC_TITLE ? 0x40 : 0x80;
-            NR12_REG = pitch ? (music == MUSIC_ENDING ? 0x42 : 0x63) : 0;
+            NR12_REG = pitch ? 0x63 : 0;
             __asm
                 .globl _audio_ch1_frequency
                 _audio_ch1_frequency = .
@@ -134,7 +268,7 @@ static void play_note(uint8_t channel, uint16_t pitch) {
             if (!effect_ticks) square2(pitch, pitch ? 0x42 : 0, music == MUSIC_TITLE ? 0x80 : 0x40);
             break;
         case 2:
-            NR32_REG = pitch ? (music == MUSIC_ENDING ? 0x40 : 0x60) : 0;
+            NR32_REG = pitch ? 0x60 : 0;
             __asm
                 .globl _audio_ch3_frequency
                 _audio_ch3_frequency = .
@@ -158,9 +292,8 @@ void audio_tick(void) {
             if (music == MUSIC_OFF) silence();
         }
     }
-    if (music == MUSIC_OFF) return;
-    // Field and store share the original tempo. The other arrangements reuse the notes.
-    tempo += music == MUSIC_ENDING ? 6 : music == MUSIC_TITLE ? 9 : 8;
+    if (music == MUSIC_OFF || music == MUSIC_SONG) return;
+    tempo += music == MUSIC_TITLE ? 9 : 8;
     while (tempo >= 8) {
         tempo -= 8;
         for (i = 0, voice = voices; i < 3; ++i, ++voice) {

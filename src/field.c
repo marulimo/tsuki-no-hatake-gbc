@@ -7,6 +7,24 @@
 #include "input.h"
 #include "text.h"
 
+#ifdef FIELD_TEST
+#ifndef TEST_DAY
+#define TEST_DAY 1
+#endif
+void field_test_init(Run *run) BANKED {
+    rules_new(run, TEST_DAY == 1 ? 20261203UL : 7919UL, false, TEST_DAY == 1);
+    if (TEST_DAY != 1) {
+        run->day = TEST_DAY;
+        run->ura = 1;
+        run->up[ITEM_TANK] = 3;
+        run->up[ITEM_SILO] = 2;
+        rules_start_day(run);
+    }
+    field_enter(run);
+    audio_music(MUSIC_FIELD);
+}
+#endif
+
 #define BOARD_TILES 12
 #define MESSAGE_TOP 13
 #define PANEL_LEFT 12

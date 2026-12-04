@@ -15,8 +15,8 @@ def require(condition, error):
 
 def check(path):
     data = path.read_bytes()
-    require(32768 <= len(data) <= 2 * 1024 * 1024, "ROM size outside 32 KiB–2 MiB")
-    require(data[0x148] <= 6 and len(data) == 32768 << data[0x148], "ROM size code")
+    require(len(data) == 2 * 1024 * 1024, "ROM size must be 2 MiB")
+    require(data[0x148] == 0x06, "ROM size code")
     print(f"PASS size: {len(data)} bytes; 0x148=0x{data[0x148]:02X}")
     require(data[0x143] == 0xC0 and data[0x147] == 0x1B, "CGB-only/MBC5+RAM+BATTERY flags")
     require(data[0x149] == 2, "8 KiB cartridge RAM")

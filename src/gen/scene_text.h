@@ -112,7 +112,9 @@ static const uint8_t msg_over_long[] = { 172, 224, 156, 70, 1, 69, 131, 90, 38, 
 static const uint8_t msg_credit0[] = { 81, 127, 94, 66, 141, 1, 60, 100, 89, 1, 160, 218, 0 };
 static const uint8_t msg_credit1_1[] = { 124, 104, 70, 89, 132, 1, 156, 218, 45, 182, 1, 194, 148, 145, 195, 216, 0 };
 static const uint8_t msg_credit1_2[] = { 165, 148, 204, 184, 1, 186, 151, 224, 0 };
-static const uint8_t msg_credit2[] = { 66, 1, 18, 27, 31, 145, 206, 45, 165, 1, 145, 224, 156, 1, 166, 172, 165, 151, 0 };
+static const uint8_t msg_credit2_1[] = { 66, 1, 18, 27, 31, 145, 206, 45, 165, 1, 145, 224, 156, 1, 166, 172, 165, 151, 0 };
+static const uint8_t msg_credit2_2[] = { 64, 89, 1, 42, 60, 68, 114, 39, 121, 99, 132, 130, 132, 43, 0 };
+static const uint8_t msg_credit2_3[] = { 66, 141, 87, 64, 98, 1, 64, 89, 1, 30, 32, 25, 26, 0 };
 static const uint8_t msg_credit3_1[] = { 105, 89, 75, 104, 1, 71, 129, 73, 1, 42, 64, 103, 104, 1, 60, 62, 90, 43, 0 };
 static const uint8_t msg_credit3_2[] = { 79, 93, 71, 129, 73, 1, 143, 166, 181, 214, 0 };
 static const uint8_t msg_credit4[] = { 216, 45, 216, 98, 1, 196, 218, 157, 214, 205, 1, 156, 218, 45, 182, 1, 170, 216, 0 };
@@ -220,7 +222,7 @@ static const ScenePage pages_over_long[] = {
 static const ScenePage pages_credits[] = {
     { 0, { msg_credit0, 0, 0 }, { ART_FLIGHT1, ART_NONE, ART_NONE } },
     { 0, { msg_credit1_1, msg_credit1_2, 0 }, { ART_FLIGHT1, ART_NONE, ART_NONE } },
-    { 0, { msg_credit2, 0, 0 }, { ART_FLIGHT1, ART_NONE, ART_NONE } },
+    { 0, { msg_credit2_1, msg_credit2_2, msg_credit2_3 }, { ART_FLIGHT1, ART_NONE, ART_NONE } },
     { 0, { msg_credit3_1, msg_credit3_2, 0 }, { ART_FLIGHT2, ART_NONE, ART_NONE } },
     { 0, { msg_credit4, 0, 0 }, { ART_FLIGHT2, ART_NONE, ART_NONE } },
     { 0, { msg_credit5, 0, 0 }, { ART_FLIGHT2, ART_NONE, ART_NONE } },

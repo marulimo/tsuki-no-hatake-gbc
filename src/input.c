@@ -17,6 +17,8 @@ static void push(uint8_t button) {
 }
 
 static void input_vblank(void) {
+    // A timer tick may fall anywhere in the frame, including in this callback.
+    enable_interrupts();
     uint8_t now = joypad(), edge = now & ~held, button;
     held = now;
     ++frame;
@@ -24,6 +26,7 @@ static void input_vblank(void) {
         if (edge & button) push(button);
     }
     audio_tick();
+    disable_interrupts();
 }
 
 void input_init(void) {
